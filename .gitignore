@@ -36,6 +36,12 @@ id_ed25519
 .aws/
 credentials
 
+# Generated Wazuh bundles, runtime credentials, and certificate output
+/.cloudguard-build/
+/wazuh/.runtime*/
+/wazuh/config/wazuh_indexer_ssl_certs/
+/scripts/__pycache__/
+
 # Editors and operating systems
 .vscode/
 .idea/

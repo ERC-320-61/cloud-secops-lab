@@ -13,23 +13,16 @@
 > "Code exists but has never been deployed" is **Implemented** or **Partial**, never
 > **Validated**. Phase exit criteria require **Validated**.
 
-Current position: **Phase 1 — Private Wazuh Platform — in progress.** The Packer prerequisite
-phase (B1, PB-1…PB-4) is COMPLETE. The three-account model is **accepted**
-([DECISIONS.md](DECISIONS.md) D-014) and, per the operator, the **build-path migration to
-Security has run**: `terraform/packer-build/` is applied in **Security**, a new
-Security-owned golden AMI has been built and validated, and it has been **shared to Lab and
-smoke-tested there**. This revision also fixed a circular Terraform dependency that the
-prior revision's cross-account design had introduced, by splitting the Lab EC2 IAM identity
-into its own persistent root applied first (D-018), and hardened the runtime EC2 (D-019).
-Still remaining: retire the legacy Management build infrastructure, apply the persistent
-identity root + artifact layer in Lab/Security (D-018), B2/B3, and the first runtime
-apply/validate in **Lab**. This revision's own changes are **repository-only** — no
-Terraform/Packer was run.
+**Phase 1 — Private Wazuh Platform is in progress.** The Packer prerequisites and
+build-path migration are complete. The Management Packer stack was retired on November 22,
+2026. The Security build and artifact stacks, Lab AMI share, and persistent Lab EC2
+identity were verified live. B2 and B3 were published and verified on November 30, 2026.
+Lab runtime plan review, deployment, and validation remain pending.
 
 | Phase | Title | Status |
 | --- | --- | --- |
 | 0 | Repository / Project Foundation | Complete (merged) |
-| 1 | Private Wazuh Platform | In progress — Packer prerequisite phase complete; three-account build migration to **Security** (D-014) **done, incl. golden AMI + Lab share** (operator-reported); one-directional cross-account dependency + EC2 hardening (D-018/D-019) done in code; persistent identity + artifact root apply, legacy-infra retirement, B2/B3, and runtime apply/validate in Lab remaining |
+| 1 | Private Wazuh Platform | In progress. Packer migration, Management retirement, Lab identity, and Security B2/B3 publication are complete. Lab runtime validation remains. |
 | 2 | AWS Security Sources | Planned |
 | 3 | AWS Findings → Wazuh Integration | Planned |
 | 4 | Selective Automated Response | Planned |
@@ -75,9 +68,9 @@ Nothing in Phase 2+ starts until this is done. Canonical blocker/gap detail:
 | No IGW / no NAT | Implemented | absence by design; [DECISIONS.md](DECISIONS.md) D-002 |
 | S3 gateway endpoint | Implemented | [endpoints.tf](../terraform/wazuh-project/endpoints.tf) |
 | Interface endpoints (`ssm`, `ssmmessages`, `ec2messages`, `ecr.api`, `ecr.dkr`) + endpoint SG | Implemented | [endpoints.tf](../terraform/wazuh-project/endpoints.tf) |
-| EC2 IAM role / instance profile / SSM core / scoped cross-account ECR pull + S3 read — Lab-owned, persistent | Implemented | [terraform/wazuh-runtime-identity/iam.tf](../terraform/wazuh-runtime-identity/iam.tf) (moved from `wazuh-project/roles.tf`, D-018); ARNs built from `var.security_account_id`, not owned resources |
-| Private ECR repository **definitions** (3, immutable, scan-on-push) — Security-owned | Implemented | [terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf) (moved from `wazuh-project/`, D-016) |
-| S3 artifact bucket **definition** (private, SSE-S3, TLS-deny) — Security-owned | Implemented | [terraform/wazuh-artifacts/storage.tf](../terraform/wazuh-artifacts/storage.tf) (moved from `wazuh-project/`, D-016) |
+| EC2 IAM role / instance profile / SSM core / scoped cross-account ECR pull + S3 read — Lab-owned, persistent | Deployed and verified | [terraform/wazuh-runtime-identity/iam.tf](../terraform/wazuh-runtime-identity/iam.tf) (moved from `wazuh-project/roles.tf`, D-018); ARNs built from `var.security_account_id`, not owned resources |
+| Private ECR repositories (3, immutable, scan-on-push) — Security-owned | Deployed and verified | [terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf) (moved from `wazuh-project/`, D-016) |
+| S3 artifact bucket (private, SSE-S3, TLS-deny) — Security-owned | Deployed and verified | [terraform/wazuh-artifacts/storage.tf](../terraform/wazuh-artifacts/storage.tf) (moved from `wazuh-project/`, D-016) |
 | Packer base-AMI **definition** (Ubuntu 24.04 source, timestamped name) | Implemented | [wazuh-ami.pkr.hcl](../packer/wazuh-ami.pkr.hcl) |
 | EC2 instance **definition** + templated user-data | Implemented | [ec2.tf](../terraform/wazuh-project/ec2.tf), [install-wazuh.sh.tftpl](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) |
 
@@ -92,36 +85,35 @@ Nothing in Phase 2+ starts until this is done. Canonical blocker/gap detail:
 | Least-privilege Packer execution IAM (`cloud-secops-lab-packer-execution-role` + inline policy; `CloudGuardOperator` SSO trust; `assume_role`) | **Complete (Validated)** | **PB-4 / [DECISIONS.md](DECISIONS.md) D-013** — applied; first build exposed one missing entry (`ssm:StartSession` on `AWS-StartPortForwardingSession`), corrected narrowly; a subsequent build ran end-to-end through the role |
 | Validated base AMI produced by the Packer workflow | **Complete (Validated)** | built + independently smoke-tested via Session Manager (Docker 29.8.0, Compose v5.5.1, AWS CLI v2.36.40, `vm.max_map_count = 262144`, Docker enabled, `ubuntu` in `docker` group, ssm-agent enabled/active, `/var/log/cloudguard-ami-build.txt` present). Evidence AMI `ami-0b1bf8942dfc0daf1` (`us-east-2`) — historical evidence, not a config constant |
 
-### Three-account migration — build path DONE (operator-reported); artifact/runtime path REMAINING (D-014)
+### Three-account migration — build path complete (D-014 / D-018)
 
 | Item | Status | Blocker / note |
 | --- | --- | --- |
-| Apply `terraform/packer-build/` in **Security** (`security-admin`) | **Done** (operator-reported) | account-agnostic code; ran unchanged |
+| Apply `terraform/packer-build/` in **Security** (`security-admin`) | **Done (live verified)** | All 12 resources present in workspace `security`. |
 | Build + validate a **new Security-owned** base AMI (`security`) | **Done** (operator-reported) | supersedes the Management-account `ami-0b1bf8942dfc0daf1` (now historical evidence only) |
-| Share the golden AMI to **Lab** by launch permission (`PKR_VAR_lab_account_id`) | **Done** (operator-reported) | **D-015** — `ami_users` / `snapshot_users`; the cross-account IAM actions worked |
+| Share the golden AMI to **Lab** | **Done (live verified)** | `ami-0c65176e77736e736` is available to Lab with launch and snapshot permissions. |
 | Confirm Lab can launch the shared AMI + SSM smoke test | **Done** (operator-reported) | manual check + smoke test from `lab-admin` |
-| Destroy the **legacy** Packer build infrastructure in **Management** | Planned | operator has not run this yet |
-| Apply `terraform/wazuh-runtime-identity/` in **Lab** (`lab-admin`) | Planned | **D-018** — new persistent root; must apply **before** `wazuh-artifacts` |
-| Apply `terraform/wazuh-artifacts/` in **Security** (`security-admin`), supplying the identity root's role ARN | Planned | **D-016/D-018** — persistent ECR + S3 + unconditional cross-account grant; single apply |
+| Retire the legacy Packer build infrastructure in **Management** | **Done (live verified)** | Twelve resources destroyed. The historical AMI and snapshot were retained. |
+| Apply `terraform/wazuh-runtime-identity/` in **Lab** (`lab-admin`) | **Done (live verified)** | Five IAM resources verified. Role ARN and instance profile outputs recorded in [CURRENT_STATE.md](CURRENT_STATE.md). |
+| Apply `terraform/wazuh-artifacts/` in **Security** (`security-admin`) with the Lab role ARN | **Done (live verified)** | Ten resources and the exact Lab cross-account grants verified. Step 8 published and verified the artifacts. |
 
-> "Done (operator-reported)" = the operator states these AWS actions succeeded; this repository
-> pass made no AWS calls and recorded no independent evidence (no AMI id, no account id). See
-> [CURRENT_STATE.md](CURRENT_STATE.md) → Migration status.
+> The original Security bake and Lab smoke test are operator-reported. The live
+> infrastructure and image evidence are recorded in [CURRENT_STATE.md](CURRENT_STATE.md#migration-and-retirement-evidence).
 
 ### Runtime Wazuh deployment — REMAINING (Planned)
 
 | Item | Status | Blocker / note |
 | --- | --- | --- |
-| Checked-in Wazuh stack artifacts (Compose + cert-gen + manager/indexer/dashboard config, pinned to **4.14.7**) | Planned | **B3** (D-009) |
-| S3 artifact publishing workflow (to the Security artifact bucket) | Planned | **B3**; depends on the publication-ordering decision (Open decision #1) |
-| ECR image mirror/publish workflow (to the Security ECR repos, Wazuh **4.14.7**) | Planned | **B2** (D-009) |
-| Cross-account access: ECR repo policy + S3 bucket policy for the Lab runtime | **Implemented in code, not applied** | `terraform/wazuh-artifacts/` grants `var.lab_runtime_role_arn` (**required**) unconditionally, in one apply (D-018) — the identity-side IAM lives in the new persistent `terraform/wazuh-runtime-identity/` root, applied first, so no re-apply is needed |
+| Wazuh stack artifacts (Compose, offline generator, manager/indexer/dashboard config, **4.14.7**) | Published and verified | **B3**. Offline certificate generation validated locally. Lab bootstrap verification follows deployment. |
+| S3 artifact publishing workflow (to the Security artifact bucket) | **Validated** | **B3**. All 14 `wazuh/` keys and SHA-256 values verified in Security. |
+| ECR image mirror/publish workflow (to the Security ECR repos, Wazuh **4.14.7**) | **Validated** | **B2**. All three immutable tags and `linux/amd64` manifest digests verified in Security. |
+| Cross-account ECR/S3 policies for the Lab runtime | **Deployed and verified** | The Security grants match the Lab identity-side permissions (D-018). Live runtime pulls and sync follow publication. |
 | ~~EC2 hardening: dedicated security group~~ | **Done (D-019)** | [security.tf](../terraform/wazuh-project/security.tf) — zero ingress; egress scoped to the VPC endpoints only |
 | ~~EC2 hardening: explicit root volume sizing~~ | **Done (D-019)** | Encrypted `gp3`, 50 GB reference size |
 | ~~EC2 hardening: IMDSv2 enforcement~~ | **Done (D-019)** | `http_tokens = "required"`, hop limit 1 |
 | ~~Useful Terraform outputs~~ | **Done (D-019)** | `instance_id`, `ssm_start_session_command`, `security_group_id` |
-| Publication ordering defined (prereqs → publish artifacts/images → host) | Planned | Open decision #1 in [CURRENT_STATE.md](CURRENT_STATE.md) |
-| Runtime `terraform apply` of `terraform/wazuh-project/` in **Lab** (`10.0.0.0/16` VPC + EC2 from the shared AMI) | Planned | not applied — depends on `terraform/wazuh-artifacts/` being applied first (for its outputs), then B2/B3 |
+| Runtime deployment gate | B2/B3 verified | The Lab runtime plan and apply require separate authorization. See [acceptance criteria](CURRENT_STATE.md#exact-next-logical-task). |
+| Runtime `terraform apply` of `terraform/wazuh-project/` in **Lab** (`10.0.0.0/16` VPC + EC2 from the shared AMI) | Planned | Deployment awaits Lab authorization. The required persistent identity and artifact outputs are available. |
 | Remove the superseded `ecr.tf` / `storage.tf` from `terraform/wazuh-project/` | **Done** | resources removed; the root now consumes Security-owned ECR/S3 via explicit variables instead of owning them. `stash@{0}` still exists and now targets a deleted file — do not pop/apply/drop it; see [CURRENT_STATE.md](CURRENT_STATE.md) |
 | Working Wazuh dashboard via SSM port forwarding | Planned | depends on the runtime deploy + B2/B3 |
 | Full deploy → validate → destroy run of the runtime, recorded | Planned | **Phase-exit** gate |
@@ -131,7 +123,7 @@ Nothing in Phase 2+ starts until this is done. Canonical blocker/gap detail:
 **Done:** `terraform apply` of `terraform/packer-build/` in **Security** → `packer build`
 (assumes the execution role) → a new **Security-owned** base AMI built and smoke-tested →
 shared to **Lab** by launch permission and **smoke-tested there** (operator-reported —
-[CURRENT_STATE.md](CURRENT_STATE.md) → Migration status). The original Management-account
+[CURRENT_STATE.md](CURRENT_STATE.md#migration-and-retirement-evidence)). The original Management-account
 run of this same sequence (`ami-0b1bf8942dfc0daf1`, 2026-09-07) is now superseded evidence.
 
 **Also done (this and the prior revision, repository-only):** `terraform/wazuh-project/` no
@@ -143,15 +135,11 @@ bootstrap no longer derives the ECR registry from its own (Lab) account identity
 EC2 gained a dedicated SG, IMDSv2, an encrypted root volume, and real outputs (D-019). **No
 Terraform/Packer was run for this part.**
 
-**Remaining:** retire the legacy Management build infrastructure → apply
-`terraform/wazuh-runtime-identity/` in Lab → apply `terraform/wazuh-artifacts/` in Security
-(supplying the identity root's role ARN, single apply) → B3 (artifact set + S3 publish,
-Wazuh 4.14.7) → B2 (ECR image mirror) → apply `terraform/wazuh-project/` in Lab (supplying
-both earlier roots' outputs — this is the **last** apply in the chain) → SSM shell → SSM
-port-forward to a healthy dashboard (manager + indexer + dashboard up) → `terraform destroy`
-of the runtime only → verified cleanup — with [RUNBOOK.md](RUNBOOK.md),
-[DECISIONS.md](DECISIONS.md), and [CURRENT_STATE.md](CURRENT_STATE.md) updated to the real
-commands and decisions.
+**Remaining:** With separate Lab authorization, review the `terraform/wazuh-project/`
+plan and apply using the earlier roots' outputs. Verify bootstrap
+checksums, image pulls, offline certificates, generated credentials, and manager/indexer/dashboard
+health through SSM. Confirm dashboard login through the SSM port forward. Destroy the runtime
+only and verify cleanup. Record the results in [CURRENT_STATE.md](CURRENT_STATE.md).
 
 ---
 
@@ -263,7 +251,6 @@ gate Phase 0 completion or Phase 1 exit.
 
 | Item | Tracked in |
 | --- | --- |
-| Artifact/image **publication ordering** relative to the runtime apply | [CURRENT_STATE.md](CURRENT_STATE.md) Open decision #1 |
 | Remote Terraform state backend (now 4 roots, 2 accounts) | [CURRENT_STATE.md](CURRENT_STATE.md) Open decision #2 |
 | Artifact/image retention between lab sessions | [CURRENT_STATE.md](CURRENT_STATE.md) Open decision #3 |
 

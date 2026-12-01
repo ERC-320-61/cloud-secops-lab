@@ -1,5 +1,6 @@
 #!/bin/bash
-set -euxo pipefail
+set -euo pipefail
+umask 077
 
 ############################################################
 # Configure user-data logging for troubleshooting
@@ -27,16 +28,23 @@ ARTIFACT_BUCKET="${artifact_bucket}"
 # access) if this script guessed its own account instead.
 ############################################################
 
-ECR_REGISTRY="${ecr_registry}"
+export ECR_REGISTRY="${ecr_registry}"
+export COMPOSE_DISABLE_ENV_FILE=1
 
 
 ############################################################
 # Download Wazuh configuration from the private S3 bucket
 ############################################################
 
-aws s3 sync \
+install -d -m 0700 "$${WAZUH_DIR}/single-node"
+aws s3 sync --region "$${AWS_REGION}" \
     "s3://$${ARTIFACT_BUCKET}/wazuh/" \
     "$${WAZUH_DIR}/single-node/"
+
+cd "$${WAZUH_DIR}/single-node"
+sha256sum --strict --check SHA256SUMS
+chmod 0644 config/wazuh_cluster/wazuh_manager.conf \
+    config/wazuh_dashboard/opensearch_dashboards.yml config/wazuh_indexer/wazuh.indexer.yml
 
 
 ############################################################
@@ -52,30 +60,42 @@ aws ecr get-login-password \
 
 
 ############################################################
-# Change to the Wazuh single-node deployment directory
-############################################################
-
-cd "$${WAZUH_DIR}/single-node"
-
-
-############################################################
 # Pull the Wazuh container images from Amazon ECR
 ############################################################
 
-docker compose pull
+# Resolve image references before the local credential files exist.
+images="$(docker compose config --no-env-resolution --images)"
+while IFS= read -r image; do
+    docker pull --platform linux/amd64 "$image"
+done <<< "$images"
+docker logout "$${ECR_REGISTRY}"
 
 
 ############################################################
 # Generate certificates for the Wazuh deployment
 ############################################################
 
-docker compose \
-    -f generate-indexer-certs.yml \
-    run --rm generator
+generator_image="cloudguard/wazuh-certs-generator:0.0.4"
+generator_digest="$(cat offline/generator-image.id)"
+if docker image inspect "$generator_image" >/dev/null 2>&1; then
+    [[ "$(docker image inspect --format '{{.Id}}' "$generator_image")" == "$generator_digest" ]]
+fi
+docker load --input offline/generator-image.tar.gz
+[[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$generator_image")" == "$generator_digest linux/amd64" ]]
+if [[ ! -d config/wazuh_indexer_ssl_certs ]]; then
+    install -d -m 0700 config/wazuh_indexer_ssl_certs
+fi
+docker compose -f generate-indexer-certs.yml run --rm --pull never generator
 
 
 ############################################################
 # Start the Wazuh single-node Docker stack
 ############################################################
 
-docker compose up -d
+indexer_image="$(grep -F '/wazuh-indexer@' <<< "$images")"
+bash provision-credentials.sh "$indexer_image"
+docker compose config --quiet
+if ! docker compose up -d --pull never --wait --wait-timeout 180; then
+    docker compose stop
+    exit 1
+fi

@@ -1,0 +1,27 @@
+services:
+  generator:
+    image: cloudguard/wazuh-certs-generator:0.0.4
+    platform: linux/amd64
+    pull_policy: never
+    network_mode: none
+    entrypoint: ["/bin/bash", "/offline/generate.sh"]
+    volumes:
+      - type: bind
+        source: ./offline/generate.sh
+        target: /offline/generate.sh
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./offline/wazuh-certs-tool.sh
+        target: /offline/wazuh-certs-tool.sh
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./config/certs.yml
+        target: /config/certs.yml
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./config/wazuh_indexer_ssl_certs
+        target: /certificates
+        bind: {create_host_path: false}

@@ -102,7 +102,7 @@ See [RUNBOOK.md](RUNBOOK.md).
 
 | Account | Responsibility | State |
 | --- | --- | --- |
-| **Management** | AWS Organizations, IAM Identity Center, billing / cost / governance. No normal workload or security tooling after migration. | Accepted (D-014); legacy Packer build infra + historical AMI pending retirement there |
+| **Management** | AWS Organizations, IAM Identity Center, billing / cost / governance. No normal workload or security tooling after migration. | Accepted (D-014). See [CURRENT_STATE.md](CURRENT_STATE.md) for migration status. |
 | **Security** | Persistent Packer build infrastructure + Packer execution role; **golden Wazuh AMI owner**; persistent Wazuh ECR/S3 artifact layer; future centralized security tooling — CloudTrail, Security Hub, GuardDuty, centralized logging, EventBridge, Firehose, SQS, Step Functions, Lambda, SNS, selected Config/CloudWatch, private security VPC. | Accepted (D-014) |
 | **Lab** | Disposable Wazuh runtime; Windows/Linux security-test hosts; Wazuh agents; workloads that generate telemetry/findings; SprintOps Tracker dev/test. | Accepted (D-014) |
 
@@ -190,6 +190,6 @@ superseding D-007); artifact-bucket encryption — SSE-S3 + enforced TLS, CMK de
 a separate Terraform root/state for the persistent artifact layer (D-016); the pinned Wazuh
 version — **4.14.7** (D-009).
 
-Still **open** (tracked in [CURRENT_STATE.md](CURRENT_STATE.md) → Open decisions): the
-artifact/image **publication ordering** relative to the runtime apply; a remote Terraform
-state backend; artifact/image retention between lab sessions.
+The pinned image mirror and configuration bundle were published and verified before
+runtime deployment. Open decisions include a remote Terraform state backend and artifact
+retention between lab sessions. [Current State](CURRENT_STATE.md#open-decisions--open-questions)

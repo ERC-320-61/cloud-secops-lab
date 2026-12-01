@@ -3,34 +3,20 @@
 > Operational skeleton for the temporary-lab lifecycle:
 > `deploy → test → validate → document → destroy`.
 >
-> **Reality check (2026-09-16):** the Packer prerequisite phase is **complete**, and — per
-> the operator — the **build-path migration has run**: `terraform/packer-build/` is applied
-> in **Security**, a new Security-owned golden AMI is built, validated, **shared to Lab**,
-> confirmed launchable there, and SSM-smoke-tested (migration steps 1–4). This repository
-> pass made **no AWS calls** and recorded no independent evidence (no AMI id / account id).
-> The legacy Management build infra + the historical AMI (`ami-0b1bf8942dfc0daf1`) are still
-> in **Management**, pending retirement (step 5). `terraform/wazuh-runtime-identity/`
-> (step 6), `terraform/wazuh-artifacts/` (step 7), and `terraform/wazuh-project/` (step 9)
-> are **not applied anywhere**. This pass also fixed a circular Terraform dependency between
-> the last two of those roots (D-018): the Lab EC2 IAM role now lives in a new persistent
-> root applied **before** `wazuh-artifacts`, so the cross-account grant is a single,
-> unconditional apply — no re-apply of any root is needed. `terraform/wazuh-project/` also
-> gained EC2 hardening (dedicated SG, IMDSv2, encrypted root volume, real outputs — D-019).
-> Code only. Sections 3–11 (the **runtime** Wazuh deployment in Lab) are still not
-> runnable — B2/B3 and the publication-ordering decision remain open. Those steps stay
-> marked **⛔**.
+> **Status on 2026-11-30.** Migration steps 1–8 are complete. Security owns
+> `ami-0c65176e77736e736` in `us-east-2`. Lab can see it and has launch permission.
+> The Management Packer stack was retired and the historical AMI and snapshot were retained.
+> The Lab IAM identity and Security artifact infrastructure and grants are live verified.
+> Wazuh 4.14.7 artifacts (B2/B3) were published and verified in Security. Lab runtime
+> deployment and validation await separate authorization.
+> See [CURRENT_STATE.md](CURRENT_STATE.md).
 
 All commands assume repo root `cloud-secops-lab/` and AWS credentials for the target account
 already configured (`aws sts get-caller-identity` succeeds).
 
-> **⚠️ Runtime deployment ordering is not fully proven.** D-016 gives the persistent
-> destinations (ECR repos + artifact bucket) their own Security-account root
-> (`terraform/wazuh-artifacts/`), applied **before** the Lab runtime — so the old
-> same-root chicken-and-egg is gone. What is still not proven end-to-end: populating those
-> destinations (B2/B3), the cross-account ECR/S3 access policies the Lab runtime needs, and
-> the first full `apply wazuh-artifacts → publish → apply runtime` run. See
-> [CURRENT_STATE.md](CURRENT_STATE.md) → *Open decisions*. Do not treat steps 3–5 as a
-> validated order yet.
+> **Publication gate complete.** The three images and 14 objects are verified in Security.
+> Step 5 covers the separately authorized Lab runtime plan and apply. End-to-end bootstrap
+> and service health remain pending. See [publication evidence](CURRENT_STATE.md#november-30-security-publication-evidence).
 
 ---
 
@@ -43,108 +29,77 @@ already configured (`aws sts get-caller-identity` succeeds).
 | Terraform `>= 1.7.0` | `terraform version` | **verified — `v1.16.1`** |
 | Packer `>= 1.9` (Amazon plugin `github.com/hashicorp/amazon v1.8.2`) | `packer version` | **verified — installed; `packer init`/`validate` pass** |
 | Profiles for the three accounts (IAM Identity Center) | `aws sts get-caller-identity` per profile | `cloudguard-admin` (Management), `security-admin` / `security` (Security), `lab-admin` / `lab` (Lab) |
-| Packer execution-role ARN (PB-4 / [DECISIONS.md](DECISIONS.md) D-013) | `terraform -chdir=terraform/packer-build output -raw packer_execution_role_arn` (required Packer var, no default) | created by the Security `terraform apply`; Packer assumes it via `assume_role` |
+| Packer execution-role ARN (PB-4 / [DECISIONS.md](DECISIONS.md) D-013) | `TF_WORKSPACE=security terraform -chdir=terraform/packer-build output -raw packer_execution_role_arn` (required Packer var, no default) | created by the Security `terraform apply`; Packer assumes it via `assume_role` |
 | Lab account ID (cross-account AMI share — D-015) | `PKR_VAR_lab_account_id` (required Packer var, no default; non-secret account metadata) | operator-supplied at build time |
 | Docker (only if publishing Wazuh images locally — blocker B2) | `docker version` | not required for the AMI build |
 
-Region is `us-east-2` (`var.aws_region`) everywhere. All three Terraform roots discover
-their account ID at apply time (`data.aws_caller_identity`); **no account ID is committed to
-source**. The one cross-account value, the Lab account ID, is a required Packer variable.
+The Terraform roots default to `us-east-2`. Each root uses its target account's credentials.
+Packer requires the Lab account ID for image and snapshot sharing. The Lab identity root
+requires the Security account ID to scope its ECR and S3 permissions.
 
 **Identity / account model** ([DECISIONS.md](DECISIONS.md) D-014 / D-013):
 
 | Account | Admin permission set | Operator permission set | Runs |
 | --- | --- | --- | --- |
-| Management | `cloudguard-admin` | — | Organizations, SSO, billing; `terraform destroy` of the legacy Packer build infra |
+| Management | `cloudguard-admin` | — | Organizations, SSO, billing and governance |
 | Security | `security-admin` | `security` → `CloudGuardOperator` | `terraform apply` of `packer-build/` + `wazuh-artifacts/`; routine `packer build` (assumes `cloud-secops-lab-packer-execution-role`) |
-| Lab | `lab-admin` | `lab` → `LabOperator` | `terraform apply` of `wazuh-project/` (the disposable runtime) |
+| Lab | `lab-admin` | `lab` → `LabOperator` | `wazuh-runtime-identity/` (persistent IAM) and `wazuh-project/` (disposable runtime) |
 
 ---
 
-## M. Migration to the three-account model (D-014 / D-018)  — steps 1–4 DONE (operator-reported), 5–9 ⛔
+## M. Migration to the three-account model (D-014 / D-018)
 
-> Each numbered step names the profile it runs as. Steps are ordered; do not skip ahead.
-> **Steps 1–4 are reported done by the operator** — this repository pass made no AWS calls
-> and cannot independently confirm them; treat that status as reported, not verified here.
-> **Steps 6–9 are a strictly one-directional sequence (D-018) — no root is ever re-applied.**
-
-**Current reality:** per the operator, the persistent Packer build infrastructure and a new
-golden AMI are applied/built in the **Security** account, and the AMI is shared to and
-smoke-tested in **Lab**. The historical AMI `ami-0b1bf8942dfc0daf1` and the legacy Packer
-build infrastructure are still in **Management**, pending step 5.
-`terraform/wazuh-runtime-identity/` (step 6), `terraform/wazuh-artifacts/` (step 7), and
-`terraform/wazuh-project/` (step 9) have not been applied anywhere.
+Steps 1–8 are complete. The Security build stack, Lab AMI share, Lab IAM identity, and
+Security artifact infrastructure were verified in AWS. The earlier Lab launch and SSM smoke
+test are operator-reported. Step 8 published and verified the Wazuh 4.14.7 artifacts.
 
 ```bash
-# 1. Apply the persistent Packer build infrastructure in SECURITY.  — DONE (operator-reported)
-aws sso login --profile security-admin
-terraform -chdir=terraform/packer-build fmt -check
-terraform -chdir=terraform/packer-build init          # hashicorp/aws 6.57.1 (committed lock file)
-terraform -chdir=terraform/packer-build validate
-AWS_PROFILE=security-admin terraform -chdir=terraform/packer-build apply
-AWS_PROFILE=security-admin terraform -chdir=terraform/packer-build output
+# 1. Persistent Packer build infrastructure in Security — COMPLETE, live verified.
+AWS_PROFILE=security-admin TF_WORKSPACE=security terraform -chdir=terraform/packer-build output
 
-# 2. Build + validate a NEW Security-owned base AMI (section 1). Runs as `security`,
-#    Packer assumes the execution role. Requires the Lab account id for the share.
-#    — DONE (operator-reported); record the real AMI id here once confirmed directly.
-aws sso login --profile security
-cd packer
-export PKR_VAR_packer_execution_role_arn="$(AWS_PROFILE=security-admin terraform -chdir=../terraform/packer-build output -raw packer_execution_role_arn)"
-export PKR_VAR_lab_account_id=<lab account id>          # non-secret; not committed to source
-packer fmt -check . && packer init . && packer validate .
-AWS_PROFILE=security packer build .
-cd ..
-#    -> record the new AMI id; smoke-test it (section 2).
+# 2. Security AMI ami-0c65176e77736e736 — available in us-east-2.
+#    The bake and earlier smoke test are operator-reported. See section 1b for future builds.
 
-# 3. Confirm the AMI is shared to Lab (launch permission only, not public):  — DONE (operator-reported)
+# 3. Confirm the private AMI launch permission to Lab.  — LIVE VERIFIED
 AWS_PROFILE=security aws ec2 describe-image-attribute --region us-east-2 \
-  --image-id <new ami id> --attribute launchPermission
+  --image-id ami-0c65176e77736e736 --attribute launchPermission
 
 # 4. From the Lab account, confirm Lab can see / launch the shared AMI + SSM smoke test:
 #    — DONE (operator-reported)
-AWS_PROFILE=lab-admin aws ec2 describe-images --region us-east-2 --image-ids <new ami id>
+AWS_PROFILE=lab-admin aws ec2 describe-images --region us-east-2 --image-ids ami-0c65176e77736e736
 
-# 5. ONLY after independently confirming step 4 — destroy the LEGACY Packer build infra
-#    in MANAGEMENT:  — NOT DONE
-aws sso login --profile cloudguard-admin
-AWS_PROFILE=cloudguard-admin terraform -chdir=terraform/packer-build destroy
-#    (the Management-account AMI ami-0b1bf8942dfc0daf1 can be deregistered separately once
-#     the Security AMI is proven)
+# 5. Management Packer retirement — COMPLETE (2026-11-22).
+#    The locked destroy in account 339712836328, workspace default, removed 12 resources.
+#    The default state is empty and the old AMI and snapshot were retained.
 
-# 6. Apply the persistent Lab runtime identity (D-018). This creates the EC2 role + instance
-#    profile that BOTH later roots depend on — must run before step 7.  — NOT DONE
-aws sso login --profile lab-admin
-terraform -chdir=terraform/wazuh-runtime-identity fmt -check
-terraform -chdir=terraform/wazuh-runtime-identity init
-terraform -chdir=terraform/wazuh-runtime-identity validate
-AWS_PROFILE=lab-admin terraform -chdir=terraform/wazuh-runtime-identity apply \
-  -var "security_account_id=<security account id>"
-AWS_PROFILE=lab-admin terraform -chdir=terraform/wazuh-runtime-identity output
+# 6. Persistent Lab runtime identity — COMPLETE (2026-11-22).
+#    Lab account 840514731626, workspace default. Five IAM resources verified.
+#    Read the live outputs from the local Lab identity state.
+AWS_PROFILE=lab-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-runtime-identity output -raw wazuh_runtime_role_arn
+AWS_PROFILE=lab-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-runtime-identity output -raw wazuh_runtime_instance_profile_name
 
-# 7. Apply the persistent artifact layer in SECURITY (D-016), supplying step 6's role ARN.
-#    lab_runtime_role_arn is REQUIRED — this grants cross-account access in this ONE apply,
-#    no re-apply needed later.  — NOT DONE
-aws sso login --profile security-admin
-terraform -chdir=terraform/wazuh-artifacts fmt -check
-terraform -chdir=terraform/wazuh-artifacts init
-terraform -chdir=terraform/wazuh-artifacts validate
-AWS_PROFILE=security-admin terraform -chdir=terraform/wazuh-artifacts apply \
-  -var "lab_runtime_role_arn=$(AWS_PROFILE=lab-admin terraform -chdir=terraform/wazuh-runtime-identity output -raw wazuh_runtime_role_arn)"
-AWS_PROFILE=security-admin terraform -chdir=terraform/wazuh-artifacts output
+# 7. Persistent Security artifact layer — COMPLETE (2026-11-22).
+#    Security account 641328361976, workspace default. Ten live resources verified.
+#    Read the verified outputs. Step 8 populated the three repositories and bucket.
+AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-artifacts output -raw ecr_registry
+AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-artifacts output -json ecr_repository_urls
+AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-artifacts output -raw artifact_bucket_name
 
-# 8. Continue B3 (Wazuh 4.14.7 artifact set + S3 publish) and B2 (ECR image mirror) — sections 3/4.
-#    — NOT DONE
+# 8. Publish the Wazuh 4.14.7 image mirror (B2) and configuration bundle (B3).
+#    COMPLETE (2026-11-30). Three ECR digests and 14 S3 object checksums verified.
 
 # 9. Deploy the disposable Wazuh runtime in LAB, supplying step 6's instance-profile name and
 #    step 7's registry/bucket outputs (D-017/D-018) — section 5. This is the LAST step; no
 #    earlier root needs to be touched again.  — NOT DONE
 ```
 
-> **Terraform state.** State is local per root. Keep each root's `.terraform/` + state file
-> with the operator who runs it. A remote backend is an open decision (now 4 roots / 2
-> accounts) — see [CURRENT_STATE.md](CURRENT_STATE.md). **Do not switch Terraform workspaces
-> or touch any root's state file** as part of running these steps — each root uses its
-> default workspace and local state as-is.
+> **Terraform state.** Verify the AWS account with STS and pin the workspace independently.
+> The Security Packer root uses `security`. The Security artifact root uses `default`, and
+> both Security roots use `security-admin`. The Lab identity root uses `lab-admin` with
+> its own `default` state. Preserve these states, `.terraform/`, and the retired Management
+> state backups. The historical Management AMI `ami-0b1bf8942dfc0daf1` and snapshot
+> `snap-06190f206958fd70a` remain available for rollback. See the
+> [state map](CURRENT_STATE.md#aws-accounts-workspaces-and-local-state) for exact paths.
 >
 > **Dependency order is one-directional (D-018):** `wazuh-runtime-identity` → `wazuh-artifacts`
 > → `wazuh-project`. No root here is ever applied twice for a dependency reason — if you find
@@ -153,7 +108,7 @@ AWS_PROFILE=security-admin terraform -chdir=terraform/wazuh-artifacts output
 
 ---
 
-## 1. Build the Wazuh base AMI (Packer)  — ✅ Proven; applied in Security (operator-reported)
+## 1. Build the Wazuh base AMI (Packer) — Security infrastructure verified
 
 ### 1a. Provision the persistent Packer build infrastructure (one-time per account; bootstrap)
 
@@ -164,13 +119,13 @@ AWS_PROFILE=security-admin terraform -chdir=terraform/wazuh-artifacts output
 terraform -chdir=terraform/packer-build fmt -check
 terraform -chdir=terraform/packer-build init       # selects hashicorp/aws 6.57.1 (committed lock file)
 terraform -chdir=terraform/packer-build validate
-AWS_PROFILE=security-admin terraform -chdir=terraform/packer-build apply
-terraform -chdir=terraform/packer-build output
+AWS_PROFILE=security-admin TF_WORKSPACE=security terraform -chdir=terraform/packer-build apply
+AWS_PROFILE=security-admin TF_WORKSPACE=security terraform -chdir=terraform/packer-build output
 ```
 
-- Applied **in Management** today; the migration (section M step 1) re-applies it in
-  **Security**. Re-run `apply` only when this root's config changes, and only with an
-  AdministratorAccess permission set. The account ID is discovered at apply time.
+- The persistent stack is applied in the Security `security` workspace. Verify STS
+  resolves to Security before running Terraform. Use `security-admin` for any authorized
+  changes to this root.
 - The execution role has **no** permission over its own IAM role or the build
   VPC/subnet/IGW/SG/route table (bootstrap boundary, D-013) — which is why the `apply`
   uses `security-admin`, not the execution role. Routine `packer build`s (step 1b) run as
@@ -193,8 +148,8 @@ and `PKR_VAR_lab_account_id` are required (no defaults).
 aws sso login --profile security          # CloudGuardOperator in Security — no admin
 cd packer
 
-export PKR_VAR_packer_execution_role_arn="$(AWS_PROFILE=security-admin terraform -chdir=../terraform/packer-build output -raw packer_execution_role_arn)"
-export PKR_VAR_lab_account_id=<lab account id>   # non-secret account metadata; not committed
+export PKR_VAR_packer_execution_role_arn="$(AWS_PROFILE=security-admin TF_WORKSPACE=security terraform -chdir=../terraform/packer-build output -raw packer_execution_role_arn)"
+export PKR_VAR_lab_account_id=840514731626   # verified Lab account ID
 
 packer fmt -check .
 packer init .        # installs github.com/hashicorp/amazon v1.8.2
@@ -280,80 +235,148 @@ supply the **Security-owned, Lab-shared** AMI id at runtime-deploy time (step 5)
 
 ---
 
-## Steps 3–5 — runtime deployment (Lab), pending B2/B3
+## Steps 3–5 — Security artifacts and Lab runtime deployment
 
-> Order (D-016/D-018), strictly one-directional: **apply `terraform/wazuh-runtime-identity/`
-> in Lab first** (migration step 6) → **apply `terraform/wazuh-artifacts/` in Security**,
-> supplying step 6's role ARN (migration step 7 — grants cross-account access in that single
-> apply) → populate it (B2/B3, steps 3–4 below) → **apply `terraform/wazuh-project/` in
-> Lab** (step 5, migration step 9), supplying steps 6 and 7's outputs. No root is re-applied
-> for a dependency reason — see [CURRENT_STATE.md](CURRENT_STATE.md) → *Dependency order*.
-> If the runtime's `docker compose pull` / `aws s3 sync` ever fail with `AccessDenied`, it
-> means step 7 ran before step 6 (or with the wrong role ARN) — not an inherent two-pass
-> requirement any more.
+> Migration steps 6–8 provide the verified Lab identity, Security grants, and artifacts.
+> Use their outputs for the separately authorized Lab runtime deployment. Actual Lab ECR
+> pulls and S3 sync will be verified during first boot.
 
-### 3. Publish Wazuh application artifacts to S3  — ⛔ Not yet operational (B3)
+### 3. Stage the Wazuh configuration bundle
 
-The runtime bootstrap expects a Wazuh **4.14.7** stack definition ([DECISIONS.md](DECISIONS.md)
-D-009) at `s3://<artifact-bucket>/wazuh/` (Compose file, `generate-indexer-certs.yml`,
-manager/indexer/dashboard config).
+Run the local commands from the repository root on Linux or WSL. Staging uses Python
+3.12+, Bash with GNU utilities, a Linux Docker Engine 29 with its containerd image store,
+and Docker Compose 5.4+. GitHub and Docker Hub are used by staging to fetch the pinned tool
+sources and generator image. The previews require no AWS profile.
 
-**Blocked:** the repository contains no complete Wazuh artifact set and no publishing
-workflow. Add a checked-in `wazuh/` source at 4.14.7 plus a publish path to the
-**Security-owned** bucket.
-
-Artifact bucket name pattern (from
-[terraform/wazuh-artifacts/storage.tf](../terraform/wazuh-artifacts/storage.tf)):
-`cloud-secops-lab-artifacts-<security_account_id>` — get the exact name from
-`terraform -chdir=terraform/wazuh-artifacts output -raw artifact_bucket_name`.
-
-**Cross-account (D-018 — implemented, not applied):** `terraform/wazuh-artifacts/storage.tf`
-has an unconditional bucket-policy grant (`s3:GetObject` on `wazuh/*`, `s3:ListBucket`
-prefix-scoped) for the Lab runtime role, `var.lab_runtime_role_arn` (required). Granted the
-moment this root is applied — see the ordering note above.
-
-### 4. Publish Wazuh images to private ECR  — ⛔ Not yet operational (B2)
-
-The three repositories are defined in **Security**
-([terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf)):
-
-```
-cloud-secops-lab/wazuh-manager
-cloud-secops-lab/wazuh-indexer
-cloud-secops-lab/wazuh-dashboard
+```bash
+python3 scripts/wazuh_artifacts.py mirror preview
+python3 scripts/prepare_wazuh_bundle.py
+python3 scripts/wazuh_artifacts.py bundle preview
+python3 -m unittest discover -s scripts -p 'test_*.py' -v
+sha256sum .cloudguard-build/bundle/manifest.sha256
 ```
 
-**Blocked:** no working workflow publishes images into them. Add a mirror workflow (pull
-upstream Wazuh **4.14.7** images → tag → push to the **Security-owned** repos from section M
-step 6). The repos are `IMMUTABLE`, so a tag cannot be overwritten once pushed.
+The [Wazuh source tree](../wazuh/) derives from `wazuh-docker` `v4.14.7` commit
+`adcc5b57d2f7edfcbe6c399272dc76fbdf12b623`. Preparation verifies the `linux/amd64`
+generator image digest and the `v4.14.7` certificate-tool source and built script checksums.
+It validates both Compose files and stages the allowlisted S3 files in
+`.cloudguard-build/bundle/wazuh/`. The exact object keys and hashes are in the sibling
+`manifest.sha256`. `SHA256SUMS` inside the payload is the checksum file the host uses.
+Review and retain the staged bundle for publication. Preparation stops if that directory
+already exists. Move it aside and review the new manifest if you intentionally rebuild.
 
-**Cross-account (D-018 — implemented, not applied):**
-[terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf) has an unconditional
-`aws_ecr_repository_policy` per repo granting `ecr:BatchGetImage` /
-`ecr:GetDownloadUrlForLayer` / `ecr:BatchCheckLayerAvailability` to the Lab runtime role
-(`ecr:GetAuthorizationToken` stays account-local — granted in
-`terraform/wazuh-runtime-identity/iam.tf` instead, `Resource = "*"` is an AWS API constraint,
-not a broadening). Granted the moment `terraform/wazuh-artifacts/` is applied (section M
-step 7) — not conditional, no re-apply.
+To repeat the certificate test on a Linux filesystem with native ownership and modes,
+copy the staged payload to a scratch directory. The test creates disposable private keys
+in that directory. Use the exit trap to remove the scratch output.
 
-### 5. Terraform init / plan / apply — the Lab runtime  — ⛔ Not yet operational (depends on M steps 6+7)
+```bash
+scratch=$(mktemp -d)
+trap 'sudo rm -rf -- "$scratch"' EXIT
+cp -a .cloudguard-build/bundle/wazuh/. "$scratch/"
+(
+  cd "$scratch" && sha256sum --strict --check SHA256SUMS &&
+  docker load --input offline/generator-image.tar.gz &&
+  install -d -m 0700 config/wazuh_indexer_ssl_certs &&
+  docker compose -f generate-indexer-certs.yml run --rm --pull never generator
+)
+```
+
+The [runtime bootstrap](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) syncs
+`wazuh/` to `/opt/wazuh-docker/single-node/`, verifies checksums, pulls the three pinned ECR
+images, and loads the generator archive. The Compose generator has no networking and
+checks the CA chain, names, key pairs, owners and modes. First boot generates unique
+passwords in root-owned `.runtime/` and creates the two required OpenSearch user hashes.
+The manager image configures the dashboard API account and replaces the unused built-in
+API account password. Cloud-init uses no shell tracing. Validate the saved file ownership
+before any manual recovery. Inspect `docker compose config` with `--quiet` when credentials
+are installed to avoid printing secret values.
+
+### 4. Publish and verify in Security
+
+The Wazuh `4.14.7` publication is complete. Use the verification commands below to
+recheck the reviewed release. Any future publication requires its own authorization.
+[Publication evidence](CURRENT_STATE.md#november-30-security-publication-evidence)
+
+Publication uses AWS CLI v2 with conditional S3 `put-object` and SHA-256 checksum support,
+plus Skopeo with `copy --preserve-digests`. Run from the same checkout containing the
+reviewed bundle. The publisher confirms that `security-admin` resolves to Security
+`641328361976` in `us-east-2`. Use a Security publisher principal with read and write
+access to the three ECR repositories and the artifact prefix. Lab keeps its existing
+pull and read grants.
+
+Before requesting publication authorization, renew Security SSO if needed and run the
+read-only destination checks. Confirm the caller is `641328361976`, each named repository
+is `IMMUTABLE`, and the bucket has the expected owner and `us-east-2` location. Review the
+listed image tags and S3 keys against the local previews before publication.
+
+```bash
+aws sso login --profile security-admin
+aws --profile security-admin --region us-east-2 sts get-caller-identity --query Account --output text
+aws --profile security-admin --region us-east-2 ecr describe-repositories --registry-id 641328361976 \
+  --repository-names cloud-secops-lab/wazuh-manager cloud-secops-lab/wazuh-indexer cloud-secops-lab/wazuh-dashboard
+for component in manager indexer dashboard; do
+  aws --profile security-admin --region us-east-2 ecr list-images --registry-id 641328361976 \
+    --repository-name "cloud-secops-lab/wazuh-$component"
+done
+aws --profile security-admin --region us-east-2 s3api get-bucket-location \
+  --bucket cloud-secops-lab-artifacts-641328361976 --expected-bucket-owner 641328361976
+aws --profile security-admin --region us-east-2 s3api list-objects-v2 --prefix wazuh/ \
+  --bucket cloud-secops-lab-artifacts-641328361976 --expected-bucket-owner 641328361976
+```
+
+After explicit publication authorization, run these commands in order.
+
+```bash
+aws sso login --profile security-admin
+python3 scripts/wazuh_artifacts.py mirror publish --profile security-admin
+python3 scripts/wazuh_artifacts.py mirror verify --profile security-admin
+python3 scripts/wazuh_artifacts.py bundle publish --profile security-admin
+python3 scripts/wazuh_artifacts.py bundle verify --profile security-admin
+```
+
+The B2 workflow checks all destination tags before copying. It accepts matching tags,
+stops on a conflict, verifies repository immutability before copying, and rehashes the
+OCI manifest returned by ECR. The three `4.14.7` tags must match
+[`images.json`](../wazuh/images.json). The B3 workflow checks the exact staged file set,
+requires the expected bucket owner, uploads only missing objects under `wazuh/`, and
+uploads `SHA256SUMS` last. It checks every SHA-256 and the final prefix contents.
+
+If a transfer is interrupted, rerun with the same reviewed files. Matching images and
+objects are reused. A guard failure requires investigating the caller, immutable tags,
+prefix contents, or staged checksums. Save the failure output for review. The workflows
+have no overwrite or delete operation. Record both verification results in the handoff
+before requesting separate Lab runtime authorization.
+
+The verified repository policies grant the Lab role `ecr:BatchGetImage`,
+`ecr:GetDownloadUrlForLayer`, and `ecr:BatchCheckLayerAvailability`. The Lab role has its
+own ECR token permission and uses these repository grants for pulls.
+
+### 5. Review and deploy the Lab runtime
+
+B2 and B3 publication is verified. Use the commands below after the Lab plan review
+is authorized. Run the apply command only after separate authorization.
 
 ```bash
 aws sso login --profile lab-admin
+aws sts get-caller-identity --profile lab-admin --query Account --output text
+# Expected Lab account: 840514731626
 
 # Pull the already-created identity + Security-owned resource identifiers (section M steps
 # 6 and 7 must have already run):
-export TF_VAR_wazuh_runtime_instance_profile_name="$(AWS_PROFILE=lab-admin terraform -chdir=terraform/wazuh-runtime-identity output -raw wazuh_runtime_instance_profile_name)"
-export TF_VAR_wazuh_ecr_registry="$(AWS_PROFILE=security-admin terraform -chdir=terraform/wazuh-artifacts output -raw ecr_registry)"
-export TF_VAR_wazuh_artifact_bucket_name="$(AWS_PROFILE=security-admin terraform -chdir=terraform/wazuh-artifacts output -raw artifact_bucket_name)"
+export TF_VAR_wazuh_runtime_instance_profile_name="$(AWS_PROFILE=lab-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-runtime-identity output -raw wazuh_runtime_instance_profile_name)"
+export TF_VAR_wazuh_ecr_registry="$(AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-artifacts output -raw ecr_registry)"
+export TF_VAR_wazuh_artifact_bucket_name="$(AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-artifacts output -raw artifact_bucket_name)"
 
-terraform -chdir=terraform/wazuh-project init
-terraform -chdir=terraform/wazuh-project plan  -var "wazuh_ami_id=<security AMI shared to Lab>"
-AWS_PROFILE=lab-admin terraform -chdir=terraform/wazuh-project apply -var "wazuh_ami_id=<security AMI shared to Lab>"
+AWS_PROFILE=lab-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-project init
+AWS_PROFILE=lab-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-project plan \
+  -var "wazuh_ami_id=ami-0c65176e77736e736"
+# After separate authorization and review of the current plan:
+AWS_PROFILE=lab-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-project apply \
+  -var "wazuh_ami_id=ami-0c65176e77736e736"
 ```
 
-This is the **last** step of the dependency chain (D-018) — no earlier root needs a
-subsequent re-apply. The runtime can pull images and read config as soon as it boots.
+This is the last apply in the dependency chain (D-018). Verify image pulls, S3 sync,
+certificate generation, and Wazuh health during the runtime validation.
 
 Notes:
 
@@ -380,11 +403,12 @@ Notes:
 
 ## 6. Validate EC2 + SSM connectivity  — ⛔ Not yet operational (depends on 5)
 
-All commands here run against the **Lab** account (`AWS_PROFILE=lab-admin` or `lab`).
+Use the Lab account (`840514731626`) and the runtime's `default` workspace.
 
 ```bash
-# find the instance (or just use the runtime root's own output, D-019):
-terraform -chdir=terraform/wazuh-project output -raw instance_id
+export AWS_PROFILE=lab-admin
+aws sts get-caller-identity --query Account --output text
+TF_WORKSPACE=default terraform -chdir=terraform/wazuh-project output -raw instance_id
 
 aws ec2 describe-instances --region us-east-2 \
   --filters 'Name=tag:Project,Values=cloud-secops-lab' 'Name=instance-state-name,Values=running' \
@@ -395,32 +419,35 @@ aws ssm describe-instance-information --region us-east-2 \
   --query 'InstanceInformationList[].InstanceId' --output text
 
 # open a shell — or just run the ready-to-paste command (D-019):
-$(terraform -chdir=terraform/wazuh-project output -raw ssm_start_session_command)
+$(TF_WORKSPACE=default terraform -chdir=terraform/wazuh-project output -raw ssm_start_session_command)
 ```
 
 On the instance, check the bootstrap log:
 
 ```bash
 sudo cat /var/log/wazuh-user-data.log
-cd /opt/wazuh-docker/single-node && sudo docker compose ps
+cd /opt/wazuh-docker/single-node
+sudo env ECR_REGISTRY=641328361976.dkr.ecr.us-east-2.amazonaws.com docker compose ps
 ```
 
 ---
 
 ## 7. SSM port-forward to the Wazuh dashboard  — ⛔ Not yet operational (depends on 6)
 
-Intended (dashboard listens on 443 inside the instance):
+Compose binds the dashboard to `127.0.0.1:443` on the instance:
 
 ```bash
 aws ssm start-session --region us-east-2 \
   --target i-XXXXXXXXXXXXXXXXX \
   --document-name AWS-StartPortForwardingSession \
   --parameters '{"portNumber":["443"],"localPortNumber":["8443"]}'
-# then browse https://localhost:8443  (self-signed cert)
+# then browse https://localhost:8443  (lab-issued certificate)
 ```
 
-The exact port/parameters should be confirmed against the finalized Wazuh Compose file
-(step 3) and captured here once validated. Default Wazuh credentials must be rotated.
+Log in as `admin` using the instance-generated `INDEXER_PASSWORD` in
+`/opt/wazuh-docker/single-node/.runtime/manager.env`. Retrieve it as root over an authorized
+SSM session configured for handling secrets. Keep values out of session transcripts and
+evidence. Verify the port forward and login in Lab before marking this step complete.
 
 ---
 
@@ -446,11 +473,16 @@ selective automated-response scenarios once those phases are built.
 
 ## 10. Terraform destroy — the Lab runtime only  — ⛔ Not yet operational (nothing to destroy yet)
 
+After validation and authorization for the runtime teardown, verify `lab-admin`
+resolves to `840514731626`. Reuse the four runtime inputs from step 5 and scope the
+operation to the runtime root's `default` workspace.
+
 ```bash
-AWS_PROFILE=lab-admin terraform -chdir=terraform/wazuh-project destroy -var "wazuh_ami_id=<security AMI shared to Lab>"
+AWS_PROFILE=lab-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh-project destroy \
+  -var "wazuh_ami_id=ami-0c65176e77736e736"
 ```
 
-Do this after every validation session (per [DECISIONS.md](DECISIONS.md) D-006).
+The disposable runtime lifecycle includes teardown after validation (D-006).
 
 > **Destroy the Lab runtime root only.** With D-016 the persistent artifact layer
 > (`terraform/wazuh-artifacts/` — ECR + S3, Security account) is a **separate root/state**
@@ -515,16 +547,16 @@ the owning account.
 
 | What | Where / value |
 | --- | --- |
-| Terraform root — Packer build network (persistent, **Security**, D-012/D-014) | [terraform/packer-build/](../terraform/packer-build/) — `security-admin` to apply — **applied, operator-reported** |
-| Terraform root — Lab runtime IAM identity (persistent, **Lab**, D-018) | [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identity/) — `lab-admin` to apply — **not applied**; apply **before** `wazuh-artifacts` |
-| Terraform root — ECR + S3 artifact layer + cross-account policies (persistent, **Security**, D-016/D-018) | [terraform/wazuh-artifacts/](../terraform/wazuh-artifacts/) — `security-admin` to apply — **not applied**; requires `lab_runtime_role_arn` (from the identity root) |
+| Terraform root — Packer build network (persistent, **Security**, D-012/D-014) | [terraform/packer-build/](../terraform/packer-build/) — `security-admin` to apply — **live verified in workspace `security`** |
+| Terraform root — Lab runtime IAM identity (persistent, **Lab**, D-018) | [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identity/) — **applied and verified** in Lab workspace `default` |
+| Terraform root — ECR + S3 artifact layer + cross-account policies (persistent, **Security**, D-016/D-018) | [terraform/wazuh-artifacts/](../terraform/wazuh-artifacts/) — **applied and verified** in Security's `default` workspace. Three images and 14 objects are published and verified. |
 | Terraform root — Wazuh runtime (disposable, **Lab**, D-006/D-014/D-017/D-019) | [terraform/wazuh-project/](../terraform/wazuh-project/) — `lab-admin` to apply — **not applied**; owns none of ECR/S3/IAM, requires `wazuh_runtime_instance_profile_name` / `wazuh_ecr_registry` / `wazuh_artifact_bucket_name` |
-| Packer build (golden AMI, **Security**; shared to Lab per D-015) | [packer/](../packer/) — `security` profile; `PKR_VAR_packer_execution_role_arn` + `PKR_VAR_lab_account_id` required — **built + shared, operator-reported** |
+| Packer build (golden AMI, **Security**; shared to Lab per D-015) | [packer/](../packer/) — `security` profile; `PKR_VAR_packer_execution_role_arn` + `PKR_VAR_lab_account_id` required — **AMI availability and Lab share verified**. The bake and Lab smoke test are operator-reported. |
 | Runtime bootstrap (user-data) | [terraform/wazuh-project/scripts/install-wazuh.sh.tftpl](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) — ECR registry now comes from `${ecr_registry}` (Terraform), not `aws sts get-caller-identity` (D-017) |
 | Region | `us-east-2` (all roots) |
 | Runtime VPC CIDR | `10.0.0.0/16` · subnet `10.0.1.0/24` (Lab) · build VPC `10.10.0.0/24` (Security) |
-| Artifact bucket | `cloud-secops-lab-artifacts-<security_account_id>` (from `wazuh-artifacts` output `artifact_bucket_name`) |
-| ECR registry hostname | `<security_account_id>.dkr.ecr.us-east-2.amazonaws.com` (from `wazuh-artifacts` output `ecr_registry`) |
+| Artifact bucket | `cloud-secops-lab-artifacts-641328361976` (from `wazuh-artifacts` output `artifact_bucket_name`) |
+| ECR registry hostname | `641328361976.dkr.ecr.us-east-2.amazonaws.com` (from `wazuh-artifacts` output `ecr_registry`) |
 | Cross-account grant | `wazuh-artifacts` `var.lab_runtime_role_arn` (required) — single apply, see section M steps 6–7 |
 | Wazuh version | **4.14.7** (D-009) |
 | Migration | section **M** above |

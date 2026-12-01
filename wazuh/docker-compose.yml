@@ -1,0 +1,134 @@
+# Adapted from wazuh/wazuh-docker v4.14.7 (Wazuh Inc., GPLv2).
+x-bind: &bind
+  type: bind
+  bind: {create_host_path: false}
+
+services:
+  wazuh.manager:
+    image: ${ECR_REGISTRY:?Set the Security ECR registry}/cloud-secops-lab/wazuh-manager@sha256:5883343edf44eaa53450b96bbbfdee5120d668d0abd3ae19e8f3f08625d374d4
+    platform: linux/amd64
+    pull_policy: never
+    hostname: wazuh.manager
+    restart: always
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+      nofile: {soft: 655360, hard: 655360}
+    env_file: [./.runtime/manager.env]
+    environment:
+      INDEXER_URL: https://wazuh.indexer:9200
+      INDEXER_USERNAME: admin
+      FILEBEAT_SSL_VERIFICATION_MODE: full
+      SSL_CERTIFICATE_AUTHORITIES: /etc/ssl/root-ca.pem
+      SSL_CERTIFICATE: /etc/ssl/filebeat.pem
+      SSL_KEY: /etc/ssl/filebeat.key
+      API_USERNAME: wazuh-wui
+    volumes:
+      - wazuh_api_configuration:/var/ossec/api/configuration
+      - wazuh_etc:/var/ossec/etc
+      - wazuh_logs:/var/ossec/logs
+      - wazuh_queue:/var/ossec/queue
+      - wazuh_var_multigroups:/var/ossec/var/multigroups
+      - wazuh_integrations:/var/ossec/integrations
+      - wazuh_active_response:/var/ossec/active-response/bin
+      - wazuh_agentless:/var/ossec/agentless
+      - wazuh_wodles:/var/ossec/wodles
+      - filebeat_etc:/etc/filebeat
+      - filebeat_var:/var/lib/filebeat
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/root-ca-manager.pem
+        target: /etc/ssl/root-ca.pem
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/wazuh.manager.pem
+        target: /etc/ssl/filebeat.pem
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/wazuh.manager-key.pem
+        target: /etc/ssl/filebeat.key
+      - <<: *bind
+        source: ./config/wazuh_cluster/wazuh_manager.conf
+        target: /wazuh-config-mount/etc/ossec.conf
+
+  wazuh.indexer:
+    image: ${ECR_REGISTRY:?Set the Security ECR registry}/cloud-secops-lab/wazuh-indexer@sha256:855e6f84eb92b0097f190f31dc5390c914ef9ad273a1f6a8adeaeae5e5391c4d
+    platform: linux/amd64
+    pull_policy: never
+    hostname: wazuh.indexer
+    restart: always
+    environment:
+      OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+      nofile: {soft: 65536, hard: 65536}
+    volumes:
+      - wazuh-indexer-data:/var/lib/wazuh-indexer
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/root-ca.pem
+        target: /usr/share/wazuh-indexer/config/certs/root-ca.pem
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/wazuh.indexer-key.pem
+        target: /usr/share/wazuh-indexer/config/certs/wazuh.indexer.key
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/wazuh.indexer.pem
+        target: /usr/share/wazuh-indexer/config/certs/wazuh.indexer.pem
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/admin.pem
+        target: /usr/share/wazuh-indexer/config/certs/admin.pem
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/admin-key.pem
+        target: /usr/share/wazuh-indexer/config/certs/admin-key.pem
+      - <<: *bind
+        source: ./config/wazuh_indexer/wazuh.indexer.yml
+        target: /usr/share/wazuh-indexer/config/opensearch.yml
+      - <<: *bind
+        source: ./.runtime/internal_users.yml
+        target: /usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
+
+  wazuh.dashboard:
+    image: ${ECR_REGISTRY:?Set the Security ECR registry}/cloud-secops-lab/wazuh-dashboard@sha256:5e0b6016697c5a6cd548b86cec32cd84e9426e69ac73066d033a3e21862e8e38
+    platform: linux/amd64
+    pull_policy: never
+    hostname: wazuh.dashboard
+    restart: always
+    ports:
+      - '127.0.0.1:443:5601'
+    env_file: [./.runtime/dashboard.env]
+    environment:
+      INDEXER_USERNAME: admin
+      WAZUH_API_URL: https://wazuh.manager
+      DASHBOARD_USERNAME: kibanaserver
+      API_USERNAME: wazuh-wui
+    volumes:
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/wazuh.dashboard.pem
+        target: /usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/wazuh.dashboard-key.pem
+        target: /usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem
+      - <<: *bind
+        source: ./config/wazuh_indexer_ssl_certs/root-ca.pem
+        target: /usr/share/wazuh-dashboard/certs/root-ca.pem
+      - <<: *bind
+        source: ./config/wazuh_dashboard/opensearch_dashboards.yml
+        target: /usr/share/wazuh-dashboard/config/opensearch_dashboards.yml
+      - <<: *bind
+        source: ./.runtime/wazuh.yml
+        target: /usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
+      - wazuh-dashboard-config:/usr/share/wazuh-dashboard/data/wazuh/config
+      - wazuh-dashboard-custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
+    depends_on:
+      - wazuh.indexer
+
+volumes:
+  wazuh_api_configuration:
+  wazuh_etc:
+  wazuh_logs:
+  wazuh_queue:
+  wazuh_var_multigroups:
+  wazuh_integrations:
+  wazuh_active_response:
+  wazuh_agentless:
+  wazuh_wodles:
+  filebeat_etc:
+  filebeat_var:
+  wazuh-indexer-data:
+  wazuh-dashboard-config:
+  wazuh-dashboard-custom:
