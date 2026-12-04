@@ -13,22 +13,185 @@
 
 | Field | Value |
 | --- | --- |
-| Last updated | 2026-11-30 |
-| Updated by | **Step 8 publication handoff.** Published and verified the three reviewed images and all 14 configuration objects in Security. |
+| Last updated | 2026-12-03 |
+| Updated by | **Phase 1 Git closeout.** Records the first-boot reliability changes, successful Lab lifecycle, and persistent-resource verification for feature-branch review. |
 | Active branch | `feat/multi-account-cloudguard` (not merged) |
 | Default branch | `main` |
-| Recent milestones | B2/B3 published and verified in Security · Lab identity and Security grants verified · Management Packer retirement and Security AMI share verified · cross-account dependency and runtime hardening (D-018/D-019) |
-| Current phase | **Phase 1 — Private Wazuh Platform** |
-| Phase status | **IN PROGRESS.** Steps 1–8 are complete. The disposable Lab runtime is undeployed. Step 9 plan review and deployment require separate authorization. |
-| Validation status | **Security:** ECR inventory, three reviewed manifest digests, and all 14 S3 keys, checksums, and sizes passed live verification. **Lab:** first boot and end-to-end validation remain pending. |
+| Recent milestones | Lab deploy, validation, and runtime-only teardown verified · B2/B3 consumed from Lab and reverified in Security after teardown · Lab identity and Security build stack preserved |
+| Current phase | **Phase 1 — Private Wazuh Platform closed.** Phase 2 is planned. |
+| Phase status | **COMPLETE.** Lab deployment, end-to-end validation, runtime-only teardown, and persistent-resource checks passed on December 3, 2026. |
+| Validation status | **Lab:** no runtime remains, the permanent IAM identity is intact, and end-to-end checks passed before teardown. **Security:** Packer, AMI and snapshot, three ECR digests, and 14 S3 checksums match the pre-teardown baseline. **Management:** retained rollback AMI and snapshot reverified live. |
 
 ### Resume in the local checkout
 
 Open `F:/cloud-secops-lab` (WSL `/mnt/f/cloud-secops-lab`) on `feat/multi-account-cloudguard`
-and follow [AGENTS.md](../AGENTS.md). Start at [migration step 9](#exact-next-logical-task).
-The publication authorization covered only the three reviewed images and 14 objects.
-Keep the Lab runtime undeployed pending separate authorization. Preserve the unrelated
-local edits, stash, Terraform state, and exact staged bundle at `.cloudguard-build/bundle/`.
+and follow [AGENTS.md](../AGENTS.md). Start at [Phase 1 repository closeout](#exact-next-logical-task).
+The disposable Lab runtime has been removed. Preserve the empty local runtime state, its
+pre-teardown backup, all persistent states and backups, the unrelated edits and stash,
+both saved plans and their evidence, and the exact staged bundle at `.cloudguard-build/bundle/`.
+
+### December 3 Lab runtime deployment
+
+- Preflight verified the exact saved plan hash, byte-for-byte Terraform configuration
+  and provider lock, rendered bootstrap, empty prior state, Lab STS account
+  `840514731626`, `lab-admin`, workspace `default`, region `us-east-2`, the current
+  persistent outputs and profile, and the shared Security AMI.
+- The locked saved-plan apply completed with **13 added, 0 changed, 0 destroyed**.
+  All 13 addresses are in local runtime state at
+  `terraform/wazuh-project/terraform.tfstate`. Persistent state and backup hashes
+  matched before and after. The saved plan is retained as evidence of this deployment.
+- Runtime inventory for later teardown verification: VPC `vpc-0b9a4732bd16eb966`,
+  subnet `subnet-0262bd0b44af0c222`, EC2 `i-0d4409bd49776af30` (`10.0.1.58`, no public
+  IP), security group `sg-0970571edfbde558d`, and root volume `vol-0269f440fb295dfeb`
+  (encrypted `gp3`, 50 GiB, delete on termination). The S3 gateway and all five
+  interface endpoints were available. The instance uses the approved profile and IMDSv2.
+- Terraform outputs: `instance_id=i-0d4409bd49776af30`,
+  `security_group_id=sg-0970571edfbde558d`, and
+  `ssm_start_session_command=aws ssm start-session --region us-east-2 --target i-0d4409bd49776af30`.
+  Apply evidence and the captured outputs are in the Git-ignored
+  `.cloudguard-build/lab-runtime-plan-20261203-194003-IMIa7y/lab-runtime-apply-K16ycrhi/`.
+- During validation, EC2 was `running` with passing system and instance status checks.
+  Systems Manager reported `Online` with agent `3.3.4793.0`.
+- SSM command `bca46337-5e9b-4697-b950-49fa5b3314d9` verified successful cloud-init
+  and bootstrap, the 13 files listed in the approved `SHA256SUMS` and the manifest
+  itself (14 S3 objects). The manifest SHA-256 is
+  `027c303f9f0c38c4de27176c0f6efcb7e4e5890c7d0bbcd413ce14bff80959d2`.
+  Bootstrap logged in to the Security ECR registry, pulled the three exact reviewed
+  `linux/amd64` digests listed below, and logged out. Each running container uses its
+  pinned image. The bootstrap stage counters showed no transport retries or failures.
+- The checksum-verified generator archive loaded the reviewed `linux/amd64` image
+  `sha256:f3d041b595cf895fcd9395a24d6cf8bbcbd42573e50e3807d3e77ce147596d37`.
+  Its Compose service specifies `network_mode: none` and `pull_policy: never`.
+  All ten required certificate files passed path, ownership, and mode checks. The
+  certificates passed CA chain, applicable hostname, and key-pair verification.
+- The instance generated three distinct, consistent credentials. `.runtime` is root-owned
+  and mode `0700`. Its env files are `0600` and owned by root. Service configuration files
+  are `0640` and owned by root with group ID 1000. The inspected boot and container logs
+  contained none of the generated password values. Evidence includes verification only.
+- SSM command `6a869cec-09ed-4c25-b35c-b16123d98804` verified Manager processes
+  `wazuh-apid`, `wazuh-analysisd`, and `wazuh-remoted` running, Indexer HTTPS `200`
+  with one green node and no timeout, and Dashboard HTTPS `302` with Lab CA verification
+  and a `127.0.0.1:443` listener.
+- **Operator-verified Dashboard access and authentication.** The operator opened the SSM
+  port forward, retrieved the instance-generated administrator credential, signed in, and
+  loaded the Overview page. It showed 0 critical, 0 high, 45 medium, and 143 low alerts, with
+  0 registered agents as expected for Phase 1. No credential values were recorded.
+- **Manager API connectivity verified independently.** SSM command
+  `255e1a99-5e7a-4c4a-83b3-cb10ec99cdd5` ran inside the Dashboard container and pinned the
+  Manager API's HTTPS certificate. The configured Dashboard service account authenticated
+  with HTTP `200`. The authenticated `GET /manager/status` returned HTTP `200` and reported
+  `wazuh-apid`, `wazuh-analysisd`, and `wazuh-remoted` running. The evidence contains no
+  password or token. See `ssm-manager-api.json` in the deployment evidence directory.
+
+### December 3 Lab runtime teardown plan
+
+- The STS caller matched Lab `840514731626` with `lab-admin`. Terraform `1.17.2` selected
+  the `default` workspace in `terraform/wazuh-project/` for `us-east-2`. The runtime state
+  matched the 13 deployed addresses and IDs. The saved plan matched the deployment inputs,
+  embedded configuration, and state lineage. No resource drift was reported.
+- With refresh and locking enabled, the saved plan proposes **0 additions, 0 changes,
+  and 13 destructions**. Each deletion is one of the runtime state addresses listed in
+  `destroy-addresses.tsv`. The plan has no action against a persistent root, IAM, ECR, S3,
+  the Packer stack, an AMI, or a snapshot. State and backup hashes were unchanged.
+- Saved plan: `.cloudguard-build/lab-runtime-destroy-20261203-203947-N8VMqmKv/lab-runtime-destroy.tfplan`.
+  SHA-256: `816a8be2f0ebf0edae4f20ff11274b7e10f64d02f354b295fea6c7937ce1d7e0`.
+  The same Git-ignored directory contains the complete `lab-runtime-destroy-plan.txt`,
+  `SHA256SUMS`, `state-before.sha256`, and `pre-teardown-inventory.json`.
+- The pre-teardown baseline reverified the five Lab IAM resources, Security Packer
+  resources in workspace `security`, the three immutable ECR digests, all 14 S3 checksums,
+  Security AMI `ami-0c65176e77736e736`, and backing snapshot `snap-0823440d4faf68331`,
+  including Lab sharing. Those resources have separate state or lifecycle. The historical
+  Management AMI `ami-0b1bf8942dfc0daf1` and snapshot `snap-06190f206958fd70a` are also
+  outside this plan. Management SSO was expired during planning, and both artifacts
+  were reverified after teardown.
+- The runtime has one encrypted 50 GiB root volume `vol-0269f440fb295dfeb` with
+  delete-on-termination, one instance ENI, and five interface endpoint ENIs. There were no
+  public IPv4 addresses or Lab snapshots of the root volume in the baseline. After teardown,
+  check the instance, volume, VPC, endpoints, ENIs, and any associated EIPs or snapshots
+  against the recorded IDs. Verify empty runtime state and recheck the persistent baseline.
+  Runtime fixed charges are about **$0.2095/hour** until teardown. Check for residual
+  EC2, `gp3`, and endpoint charges after billing data settles. Usage already incurred and
+  persistent artifact and snapshot storage charges remain billable.
+
+### December 3 Lab runtime teardown results
+
+- Applied the exact authorized saved plan in Lab `840514731626`, profile `lab-admin`,
+  workspace `default`, region `us-east-2`, with Terraform state locking. Preflight
+  reverified the SHA-256, embedded configuration and state, and all 13 live targets.
+  Terraform reported **0 added, 0 changed, 13 destroyed** at approximately 20:52 PST.
+- Runtime state has **0 managed resources and 0 outputs**. The runtime state backup
+  matches the pre-teardown state byte-for-byte. Every persistent state and backup hash
+  matches the pre-teardown baseline. The original deployment, review, and sanitized SSM
+  evidence was hash-checked before and after the apply.
+- EC2 confirmed `i-0d4409bd49776af30` was terminated. The 50 GiB root volume
+  `vol-0269f440fb295dfeb`, runtime VPC, subnet, route table, both security groups, all six
+  endpoints, and the six instance and endpoint ENIs were absent. No runtime-associated
+  EIPs, live tagged EC2 instances, tagged EBS volumes, or Lab snapshots of the root volume
+  were found.
+- Post-teardown AWS checks matched the baseline for the Lab IAM role, instance profile,
+  SSM attachment, and inline policies, and the Security Packer network and IAM resources.
+  Verified Security AMI `ami-0c65176e77736e736`, snapshot `snap-0823440d4faf68331`, and
+  Lab sharing, all three immutable ECR digests, and all 14 S3 object checksums. S3 encryption
+  and public access blocks remained in place. The Security build VPC had no active or
+  stopped builder instance. There were zero active SSM sessions for the terminated host.
+- A post-teardown read-only check in Management `339712836328` found private rollback AMI
+  `ami-0b1bf8942dfc0daf1` **available**, backed by snapshot `snap-06190f206958fd70a`
+  in **completed** state. The Management role used an authenticated session from the same
+  IAM Identity Center portal through temporary CLI configuration. The persistent CLI
+  configuration was left intact.
+- Runtime EC2, `gp3`, and interface endpoint hourly charges ended with removal. Billing
+  may settle later for accrued usage and partial endpoint hours. Persistent Security artifact
+  storage is estimated at **$0.25/month**. Security and Management each reported an 8 GiB
+  standard snapshot, estimated at **$0.40/month each** at the full-size storage rate.
+  The combined estimate is **$1.05/month** before usage, billing adjustments, and credits.
+- Execution and verification evidence is Git-ignored under
+  `.cloudguard-build/lab-runtime-destroy-20261203-203947-N8VMqmKv/lab-runtime-teardown-k5x6QYqA/`.
+  See `terraform-teardown.txt`, `post-teardown-inventory.json`,
+  `persistent-state-verification.txt`, `management-rollback-verification.json`, and
+  `existing-evidence.sha256`.
+
+### December 3 runtime planning review
+
+- The Security caller, private `ami-0c65176e77736e736`, Lab launch permission, and backing
+  snapshot share were reverified live. All three ECR OCI manifests, the exact 14 S3 keys
+  and checksums, and the Lab principal's artifact policies still match the release.
+- After SSO renewal, STS confirmed Lab `840514731626`. The existing EC2-only trust,
+  SSM attachment, scoped ECR/S3 policies, and instance profile matched the persistent
+  root outputs. Lab could see the shared AMI. AWS found no CloudGuard VPCs, subnets,
+  endpoints, security groups, instances, or tagged volumes. The configured endpoint
+  services and `c5a.xlarge` offering are available in `us-east-2a`. The runtime selects
+  `default` and has no local state. The Security registry and bucket came from the
+  persistent artifact root's outputs.
+- Local changes in `terraform/wazuh-project/ec2.tf` order the subnet's private route-table
+  association and all five configured interface endpoints before EC2. The existing
+  instance security group already orders the S3 gateway and endpoint security group.
+  `scripts/install-wazuh.sh.tftpl` retries only S3 sync, ECR login, and image pulls with
+  four attempts, 5/10/20-second backoff, and per-attempt limits. The Terraform configuration
+  graph confirmed the dependencies. Mock tests verified recovery, retry exhaustion, and
+  checksum failure before stack startup.
+- The operator approved the two-file changes and plan-only run. Terraform `1.17.2` passed
+  formatting, initialization with the provider lock file read-only, and validation. The
+  saved plan used AWS provider `6.57.1` and state locking for account `840514731626`,
+  profile `lab-admin`, workspace `default`, region `us-east-2`, and root
+  `terraform/wazuh-project/`. The persistent state file hashes remained unchanged and
+  the runtime has no state.
+- The saved plan contains **13 creates, 0 changes, and 0 destructions** with the approved
+  AMI, existing profile, security controls, five `us-east-2a` interface endpoints, and
+  S3 gateway. It creates no IAM, ECR, or S3 resources. The saved plan's graph confirms
+  EC2 waits for the private route-table association and every interface endpoint. The
+  instance security group orders the S3 gateway endpoint before EC2. The rendered
+  user-data passed Bash syntax checking.
+- **Historical pre-apply assessment: SAFE TO APPLY after explicit Lab deployment authorization.** The saved
+  plan is `.cloudguard-build/lab-runtime-plan-20261203-194003-IMIa7y/lab-runtime.tfplan`.
+  Its SHA-256 is `4612b2080015b5957bda9aa7c6bedd0bbd8b445d198b23ed40c6af81562a293b`.
+  The same directory contains `lab-runtime-plan.txt` with the full readable plan. Both
+  files stay outside Git. See the deployment evidence above for subsequent live checks.
+- Ohio rate check on December 3 estimates **$0.2095/hour** in new runtime costs for one
+  `c5a.xlarge`, 50 GiB of `gp3`, and five single-AZ interface endpoints. This excludes
+  usage-based requests, PrivateLink processing, and endpoint partial-hour rounding.
+  Existing artifact storage is about **$0.25/month**. The Security snapshot reports 8 GiB
+  full size, about **$0.40/month** at the full-size standard rate. The retained Management
+  snapshot's billable size was not checked.
 
 ### November 30 Security publication evidence
 
@@ -75,8 +238,7 @@ Both publisher verification commands and a separate live inventory and checksum 
 passed. AWS reported 2,482,835,474 compressed ECR bytes and 148,406,147 S3 bytes, or
 2,631,241,621 bytes of artifacts before ECR shared-layer billing adjustments. Estimated
 recurring storage remains about **$0.25/month** before credits and usage-based requests.
-No Terraform apply or destroy ran. The disposable Lab runtime has no local state and
-remains undeployed.
+On November 30, no Terraform apply or destroy ran and the Lab runtime was still undeployed.
 
 ### November 30 publication preparation
 
@@ -91,12 +253,12 @@ remains undeployed.
   succeeded, preserved the generated files on retry, and rejected a missing indexer image.
 - Final previews are `.cloudguard-build/b2-publication-preview.txt` (three images) and
   `.cloudguard-build/b3-publication-preview.txt` (14 objects). Preserve the existing bundle
-  and the `manifest.sha256` recorded below for publication.
+  and the `manifest.sha256` recorded below as evidence of the published release.
 - Reviewed 26 tracked-change and untracked candidate files with Gitleaks and targeted
   credential and generated-file checks. The index was empty. The generated build,
   runtime credentials, certificates, Terraform state and plans are ignored. The stash
-  remains untouched. A proposed commit can contain the implementation and handoff docs.
-  The pre-existing Packer line-ending edit and Lab IAM comment are separable from it.
+  remains untouched. Commit `355be75` contains the artifact implementation and publication
+  evidence. The pre-existing Packer line-ending edit and Lab IAM comment remain unstaged.
 - Storage estimate in `us-east-2` at November 30 list rates: ECR `2,482,844,863` compressed
   bytes (manager `917,548,405`, indexer `1,076,758,821`, dashboard `488,537,637`) and S3
   `148,406,147` bytes. Total `2,631,251,010` bytes. ECR is about `$0.25/month` before
@@ -149,7 +311,7 @@ explicitly whenever you need Terraform. Credential selection and workspace selec
 | Security `641328361976` | `security-admin` for Terraform, `security` for Packer | `terraform/packer-build/` | `security` | 12 live resources verified after Management retirement. State is `terraform.tfstate.d/security/terraform.tfstate` under the root. |
 | Lab `840514731626` | `lab-admin` | `terraform/wazuh-runtime-identity/` | `default` | 5 resources deployed and verified. State is `terraform.tfstate` under the root. |
 | Security `641328361976` | `security-admin` | `terraform/wazuh-artifacts/` | `default` | 10 resources deployed and verified. The post-apply plan found no drift. State is `terraform.tfstate` under the root. |
-| Lab `840514731626` | `lab-admin` | `terraform/wazuh-project/` | `default` for the future first deployment | Runtime pending. This checkout has no runtime state and AWS reports no CloudGuard runtime VPC or instance. |
+| Lab `840514731626` | `lab-admin` | `terraform/wazuh-project/` | `default` | Teardown verified. Local `terraform.tfstate` is empty. The pre-teardown `terraform.tfstate.backup` is retained. |
 
 ### Validation record
 
@@ -257,9 +419,8 @@ existing `terraform.tfstate.backup`. Both backups are local and git-ignored.
   Lab (`840514731626`) can describe it and has explicit launch permission and direct access
   to the completed, unencrypted snapshot `snap-0823440d4faf68331`. The September 16 Lab
   launch and SSM smoke test remain operator-reported.
-- **Deployment status.** Migration steps 1–8 are complete. The Lab runtime (step 9)
-  awaits separate authorization.
-  See [RUNBOOK.md](RUNBOOK.md) section M and the blocker table below.
+- **Deployment status.** Migration steps 1–8 and the step 9 apply are complete.
+  See the [December 3 Lab deployment evidence](#december-3-lab-runtime-deployment).
 
 ### Repository / working-tree note
 
@@ -312,8 +473,18 @@ The Git index was clean of staged changes and state or credential files at hando
 
 ## Last completed meaningful milestone
 
-**B2/B3 Security publication (2026-11-30).** Published and verified the three reviewed
-Wazuh `4.14.7` images and all 14 S3 objects. See the publication evidence above.
+**Phase 1 lifecycle complete (2026-12-03).** The reviewed plan
+created 13 resources. Verified EC2, SSM, first boot, artifact checksums, pinned image pulls,
+offline certificates, credential provisioning, Manager, Indexer, and Dashboard health,
+interactive Dashboard sign-in through SSM, and authenticated Manager API connectivity.
+The approved teardown removed the same 13 resources. Lab and Security persistent
+infrastructure and Management rollback artifacts were reverified.
+[Deployment evidence](#december-3-lab-runtime-deployment) · [Teardown evidence](#december-3-lab-runtime-teardown-results)
+
+### Prior milestone: B2/B3 Security publication
+
+On November 30, published and verified three Wazuh `4.14.7` images and all 14 S3 objects.
+[Security publication evidence](#november-30-security-publication-evidence)
 
 ### Prior milestone: B2/B3 local implementation
 
@@ -400,7 +571,7 @@ AWS. See *Migration and retirement evidence* above.
 
 > "In code" = implementation present in the repo. Applied state is called out per section.
 > The Security Packer and artifact stacks, golden AMI, and Lab identity are live.
-> Security artifact publication is verified. The Lab Wazuh runtime remains undeployed.
+> Security artifact publication is verified. The Lab runtime was deployed, validated, and removed.
 
 ### Lab runtime identity — `terraform/wazuh-runtime-identity/` (D-018) — **APPLIED AND VERIFIED**
 
@@ -416,7 +587,7 @@ The five IAM resources are live in **Lab** (`840514731626`) and are tracked by t
 local `default` workspace. The identity persists across redeployments of
 `terraform/wazuh-project/`. See the validation record for its verified outputs.
 
-### Wazuh runtime — `terraform/wazuh-project/` (Lab account) — **NOT APPLIED**
+### Wazuh runtime — `terraform/wazuh-project/` (Lab account) — **VALIDATED AND TORN DOWN**
 
 | Component | File(s) |
 | --- | --- |
@@ -509,11 +680,7 @@ to isn't being recreated).
 
 | Component | What exists | What's missing |
 | --- | --- | --- |
-| ECR repositories (persistent, Security-owned) | [ECR and Lab grants](../terraform/wazuh-artifacts/ecr.tf) with three published and verified Wazuh `4.14.7` images | Verify cross-account pulls during Lab first boot. |
-| S3 artifact bucket (persistent, Security-owned) | [S3 and Lab grants](../terraform/wazuh-artifacts/storage.tf) with 14 published and verified configuration objects | Verify cross-account sync during Lab first boot. |
-| Wazuh **runtime** EC2 instance (Lab) | Resource with dedicated SG, encrypted `gp3` root volume, IMDSv2, no public IP, existing instance profile, templated user-data (D-019) ([ec2.tf](../terraform/wazuh-project/ec2.tf)) | Runtime not applied. Must consume the **shared Security-owned AMI** (D-015), the `wazuh_runtime_instance_profile_name` (identity root), and the `wazuh_ecr_registry` / `wazuh_artifact_bucket_name` vars (artifact root) |
-| EC2 user-data | [Bootstrap](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) implements S3 checksum validation, digest-based ECR pulls, offline certificate generation, and local credential provisioning before Compose startup. | End-to-end first boot and Wazuh service health in Lab. |
-| Terraform outputs (runtime root) | [outputs.tf](../terraform/wazuh-project/outputs.tf) now has `instance_id`, `ssm_start_session_command`, `security_group_id` (D-019) | Complete for the known gaps |
+| Runtime validation coverage | One private Wazuh node in one AZ passed first boot, service health, SSM access, and cleanup. | Agent ingestion, load, HA, and Phase 2 integrations were outside the Phase 1 test. |
 
 ---
 
@@ -528,7 +695,7 @@ detection/investigation/response scenarios and evidence.
 
 The three-account model is accepted (D-014). The Security build and artifact stacks,
 Lab AMI share, Lab IAM identity, and B2/B3 publication are live verified. The Lab Wazuh
-runtime awaits separate authorization.
+runtime was deployed and removed using individually authorized saved plans.
 A remote Terraform state backend remains open.
 
 ## Explicitly deferred (Deferred)
@@ -551,7 +718,7 @@ pipeline · multi-AZ / HA Wazuh. See [DECISIONS.md](DECISIONS.md).
 | ~~**PB-4**~~ | Least-privilege Packer execution IAM | **DONE** — `cloud-secops-lab-packer-execution-role` + inline policy ([packer-execution-role.tf](../terraform/packer-build/packer-execution-role.tf), D-013), assumed from `CloudGuardOperator`, separate from the builder role. The first build exposed one missing entry (`ssm:StartSession` on `AWS-StartPortForwardingSession`); added narrowly; a subsequent build ran end-to-end. Allowed actions and the "add only on real `AccessDenied`, never `ec2:*` / `ssm:*` / all documents" rule are recorded in D-013. |
 | ~~AMI~~ | Validated base AMI | **DONE — VALIDATED** (see *Validation record*). |
 
-### Three-account migration — steps 1–8 complete (D-014 / D-018)
+### Three-account migration — step 9 deployed, validated, and torn down (D-014 / D-018)
 
 | Step | Item | Status / Detail |
 | --- | --- | --- |
@@ -563,24 +730,24 @@ pipeline · multi-AZ / HA Wazuh. See [DECISIONS.md](DECISIONS.md).
 | 6 | Apply `terraform/wazuh-runtime-identity/` in **Lab** | **Done.** Five IAM resources in `default` verified against AWS. Role ARN and instance profile name captured. |
 | 7 | Apply `terraform/wazuh-artifacts/` in **Security** with the live Lab role ARN | **Done.** Ten resources, access policies, and outputs verified. |
 | 8 | B2/B3 (image mirror + artifact publish) | **Published and verified.** Three immutable images and 14 configuration objects in Security. |
-| 9 | Apply `terraform/wazuh-project/` in **Lab**, supplying steps 6 + 7's outputs | **Not done.** No further re-apply of any earlier root is needed (D-018). |
+| 9 | Apply, validate, and tear down `terraform/wazuh-project/` in **Lab** | **Validated.** The saved plans added and later removed exactly 13 resources. Lab and Security preservation checks passed. |
 
-### Runtime deployment — REMAINING
+### Runtime prerequisites — COMPLETE
 
 | ID | Blocker | Detail |
 | --- | --- | --- |
 | ~~**B2**~~ | ECR publication verified | All three immutable tags match the reviewed digests. |
 | ~~**B3**~~ | S3 publication verified | All 14 `wazuh/` objects match the reviewed checksums. |
-| ~~**X-ACCT**~~ | Cross-account ECR/S3 access for the Lab runtime | **Deployed and verified.** The Security resource policies match the live Lab role permissions. Runtime pull and sync validation follow publication. |
+| ~~**X-ACCT**~~ | Cross-account ECR/S3 access for the Lab runtime | **Validated in Lab.** The runtime pulled all three pinned images and synced and verified the S3 bundle on first boot. |
 
-### Runtime completion / hardening gaps
+### Completed runtime validation and hardening
 
-These finish Phase 1 after both B2 and B3 are complete and verified.
+These changes and checks completed the Phase 1 runtime lifecycle.
 
 | Gap | Notes |
 | --- | --- |
-| Runtime `terraform apply` not run | `terraform/wazuh-project/` (VPC `10.0.0.0/16`, EC2) has never been applied — now targets the **Lab** account. |
-| Runtime must consume the **shared** AMI | `var.wazuh_ami_id` = the Security-owned AMI id shared to Lab (step 2/3 above). |
+| ~~Lab runtime apply~~ | **Done.** The exact reviewed plan created 13 resources in Lab. |
+| ~~Runtime uses the shared AMI~~ | **Done.** The validated Lab instance used `ami-0c65176e77736e736`. |
 | ~~EC2 user-data registry host~~ | **Fixed (D-017).** `install-wazuh.sh.tftpl` now takes `${ecr_registry}` from Terraform (`var.wazuh_ecr_registry`, sourced from `terraform/wazuh-artifacts/` output `ecr_registry`) instead of deriving it from `aws sts get-caller-identity`. |
 | ~~Legacy `ecr.tf` / `storage.tf` removal from `wazuh-project/`~~ | **Done (D-017).** Both files removed; `terraform/wazuh-project/` now consumes Security's ECR/S3 via explicit variables. `stash@{0}` now targets a deleted file — expect a conflict if it is ever popped; it was left untouched. |
 | ~~Circular dependency between `wazuh-artifacts` and `wazuh-project`~~ | **Fixed (D-018).** Lab EC2 IAM role/profile moved to the new persistent `terraform/wazuh-runtime-identity/` root, applied before `wazuh-artifacts`. No more two-pass apply. |
@@ -588,9 +755,10 @@ These finish Phase 1 after both B2 and B3 are complete and verified.
 | ~~Explicit root volume sizing~~ | **Done (D-019).** `root_block_device { volume_type = "gp3", volume_size = 50, encrypted = true }` — 50 GB is a reference size, not a hard requirement; revisit under real indexer load. |
 | ~~IMDSv2 enforcement on the runtime instance~~ | **Done (D-019).** `metadata_options { http_tokens = "required", http_put_response_hop_limit = 1 }`. |
 | ~~Useful runtime Terraform outputs~~ | **Done (D-019).** `instance_id`, `ssm_start_session_command`, `security_group_id`. |
-| RUNBOOK runtime steps use placeholder ids | Steps 3–11 still have `ami-XXXX` / `i-XXXX` placeholders. |
+| ~~Dashboard access and Manager API connectivity~~ | **Done.** Operator verified the SSM tunnel and sign-in. A separate authenticated HTTPS request from the Dashboard container verified Manager API connectivity. |
+| ~~Runtime-only teardown~~ | **Done.** The 13 resources were removed, state is empty, and live Lab IAM and Security matched the baseline. |
 
-### Related quality gaps (track for Phase 1 close-out, not blocking)
+### Deferred quality gaps
 
 No remote state backend (now 4 roots / 2 accounts) · no CI checks (`fmt`/`validate`/`tflint`)
 · S3 artifact bucket has no object versioning · single-AZ subnet named `private_1` with no
@@ -600,21 +768,17 @@ sibling.
 
 ## Unresolved lifecycle issues
 
-> Narrowed by D-016 (separate persistent artifact root) but not fully closed. Phase 1 must
-> still settle the items below.
+> Lab teardown verified the lifecycle split in D-016. Optional artifact retention policy is open.
 
-### Publication gate for the first runtime
+### Lab consumption of published artifacts
 
-The persistent identity, Security destinations, and B2/B3 artifacts are live verified.
-The runtime uses the existing S3 prefix for the offline generator and the three ECR
-repositories for the stack images. Lab first-boot validation remains pending.
+The persistent identity and Security destinations are verified. Lab first boot verified
+all 14 B3 objects, the offline generator, and all three B2 image digests.
 
 ### Artifact/image retention vs. destroy lifecycle (narrowed by D-016)
 
-D-016 puts the ECR repos and the bucket in a **persistent** root that is **not** destroyed
-with the runtime, so images/config **do** survive between Lab sessions by default. What is
-still open: whether to ever prune them, and the exact `terraform destroy` scope check in the
-runbook (must target only `terraform/wazuh-project/` in Lab).
+D-016 puts the ECR repos and the bucket in a **persistent** root. Post-teardown checks
+confirmed that all images and objects survived. Whether to prune older versions remains open.
 
 ---
 
@@ -634,16 +798,13 @@ D-007); separate artifact root/state → **D-016** (was open #2); artifact-bucke
 
 ## Exact next logical task
 
-**Migration step 9.** After separate authorization for the Lab plan review, verify
-`lab-admin` resolves to account `840514731626` and prepare the plan for
-`terraform/wazuh-project/` in workspace `default`. Use `ami-0c65176e77736e736`,
-instance profile `cloud-secops-lab-wazuh-ec2-profile`, and the verified Security
-registry and bucket. See [Runbook step 5](RUNBOOK.md#5-review-and-deploy-the-lab-runtime).
-
-After separate apply authorization, validate cross-account ECR pulls and S3 sync,
-offline certificate generation, local credentials, manager/indexer/dashboard health,
-and dashboard login through SSM. Then destroy only the runtime after authorization,
-verify cleanup, and record the evidence. The runtime remains undeployed until then.
+**Phase 1 repository closeout — pull request review.** Phase 1 is complete. Review
+`feat/multi-account-cloudguard` against `main`, including
+`fix(wazuh): harden Lab bootstrap and close Phase 1`. It covers the EC2 dependency
+ordering, bounded bootstrap retries, and the corresponding README and project documentation.
+The existing Packer line-ending change and Lab IAM comment stay outside this commit.
+Keep states, backups, plans, and generated evidence outside Git. Merge and Phase 2
+require separate authorization.
 
 ### Do NOT work on yet
 
@@ -655,8 +816,7 @@ verify cleanup, and record the evidence. The runtime remains undeployed until th
 - ALB / ACM / any public exposure.
 - Lab-account test workloads, Wazuh agents, SprintOps Tracker.
 - Remote state backend migration and CI setup (worth doing, but separable).
-- `terraform apply` / `packer build` / any AWS mutation as part of *this* documentation
-  branch — that is the operator's migration run.
+- Further AWS mutations without a new authorized task.
 
 ---
 
@@ -678,7 +838,7 @@ verify cleanup, and record the evidence. The runtime remains undeployed until th
 | [terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf) | **This pass:** `aws_ecr_repository_policy.lab_pull` is now unconditional (`for_each = local.ecr_repositories`) |
 | [terraform/wazuh-artifacts/storage.tf](../terraform/wazuh-artifacts/storage.tf) | **This pass:** bucket policy's Lab-read statements are now unconditional (no more `concat()` with a conditional list) |
 | [terraform/wazuh-artifacts/outputs.tf](../terraform/wazuh-artifacts/outputs.tf) | **This pass:** removed `lab_cross_account_access_granted` (no longer meaningful — always true now) |
-| [terraform/wazuh-project/](../terraform/wazuh-project/) | Terraform root — **disposable Wazuh runtime**, **Lab** account (D-014). Applied **third/last**. Not applied |
+| [terraform/wazuh-project/](../terraform/wazuh-project/) | Terraform root for the **disposable Lab runtime** (D-014). Applied last and torn down separately. Local runtime state is empty. |
 | [terraform/wazuh-project/providers.tf](../terraform/wazuh-project/providers.tf) | **This pass:** header rewritten for the 3-root dependency order; documents that this root creates no IAM role any more |
 | [terraform/wazuh-project/variables.tf](../terraform/wazuh-project/variables.tf) | **This pass:** removed `wazuh_ecr_repository_arns` (no longer needed — IAM moved out); added required `wazuh_runtime_instance_profile_name` |
 | [terraform/wazuh-project/ec2.tf](../terraform/wazuh-project/ec2.tf) | **This pass (D-019):** dedicated SG, `associate_public_ip_address = false`, IMDSv2 `metadata_options`, encrypted `gp3` `root_block_device`, `iam_instance_profile` by variable, not local resource |
@@ -716,18 +876,15 @@ logic and an old Wazuh version and must not be copied wholesale.
   for Terraform reads and changes to the build root. The retired Management `default` state
   remains empty and its prior state is backed up locally. The Lab IAM identity is live
   in its local `default` workspace. The Security artifact stack is live in its separate
-  `default` workspace and the published artifacts are verified. The Lab runtime is pending.
+  `default` workspace and the published artifacts are verified. The separate Lab runtime
+  is torn down and its `default` workspace is empty.
 - The historical design (`t3.large`, ~50 GB EBS, `git clone wazuh-docker`) is **partly
   superseded** by `333460c` (→ `c5a.xlarge`, no explicit root volume, delivery via private
   ECR + S3 — [DECISIONS.md](DECISIONS.md) D-009). Wazuh is now **pinned to 4.14.7** (D-009);
   B2/B3 target that version.
-- Cost: The published artifacts incur about **$0.25/month** in storage and usage-based
-  request charges. The Lab runtime, once deployed, carries
-  endpoint + EC2 hourly cost — `terraform destroy` the **runtime root only** after validating
-  (D-006). Never destroy the two persistent Security roots or the persistent Lab identity
-  root as part of that cycle. ECR images / S3 config **persist** between sessions by design
-  (D-016); the Lab identity (and Security's grant to it) **also persists** across disposable
-  runtime redeploys by design (D-018).
+- Cost: Published artifacts and the two retained snapshots are estimated at **$1.05/month**
+  combined at full snapshot size, plus usage. The Lab runtime's fixed **$0.2095/hour**
+  costs ended with resource removal. Accrued usage can appear later.
 - **Four Terraform roots now** (D-008 → D-012 → D-016 → D-018). Each split is justified by a
   materially different lifecycle (and, for `wazuh-artifacts/` / `wazuh-runtime-identity/`,
   cross-account ownership). Do not add a fifth speculatively.

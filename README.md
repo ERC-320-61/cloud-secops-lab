@@ -7,7 +7,7 @@ can be **deployed, tested, validated, documented, and destroyed** on demand.
 The **repository is the permanent artifact**. Deployed AWS environments are **temporary and
 cost-controlled** by design.
 
-> [!info] **Status:** Phase 1 // Private Wazuh Platform // **IN PROGRESS**.
+> [!info] **Status:** Phase 1 // Private Wazuh Platform // **COMPLETE**.
 > > [!success] The Packer prerequisite phase is **complete**.
 >
 > - CloudGuard uses the **Management / Security / Lab** account model ([docs/DECISIONS.md](docs/DECISIONS.md) D-014).
@@ -15,9 +15,8 @@ cost-controlled** by design.
 > - The persistent Security Packer stack is live, and Lab can see Security AMI `ami-0c65176e77736e736`.
 > - The persistent Lab runtime identity is deployed and verified (5 resources).
 > - The Security ECR/S3 artifact layer and Lab grants are deployed and verified (10 resources). The post-apply plan found no drift.
-> > [!warning] Remaining Phase 1 work
 > - The three Wazuh **4.14.7** images (B2) and 14 configuration objects (B3) were published and verified in Security on November 30, 2026.
-> - The disposable **Lab** runtime is undeployed. Runtime plan review and deployment require separate authorization.
+> - On December 3, the disposable **Lab** runtime was deployed, validated through SSM, and torn down. The operator verified Dashboard sign-in, and an authenticated Manager API check passed. Persistent Lab and Security resources and the retained Management rollback artifacts were reverified.
 > ---
 > See [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md).
 
@@ -27,18 +26,18 @@ cost-controlled** by design.
 
 | Layer | State | Notes |
 | --- | --- | --- |
-| Private VPC, single private subnet, private route table | **Defined, deployment pending** | Code for the disposable Lab runtime (`us-east-2`, `10.0.0.0/16`). Deployment awaits Lab authorization. |
-| VPC endpoints: S3 gateway + `ssm`/`ssmmessages`/`ec2messages`/`ecr.api`/`ecr.dkr` | **Defined, deployment pending** | Endpoint security group allows 443 from the subnet only |
+| Private VPC, single private subnet, private route table | **Deployed and removed in Lab** | Disposable runtime network (`us-east-2`, `10.0.0.0/16`). |
+| VPC endpoints: S3 gateway + `ssm`/`ssmmessages`/`ec2messages`/`ecr.api`/`ecr.dkr` | **Deployed and removed in Lab** | Endpoint security group allows 443 from the subnet only. |
 | 3 private immutable ECR repos (manager / indexer / dashboard) | **Published and verified** | Security owns the repositories (D-016). All three Wazuh `4.14.7` manifest digests match the reviewed B2 pins. |
 | Private S3 artifact bucket (SSE-S3, block-public-access, TLS-deny policy) | **Published and verified** | Security owns the bucket (D-016). B3 verified all 14 configuration objects under `wazuh/`. |
 | Lab EC2 IAM role and instance profile | **Applied and verified** | Persistent, Lab-owned (D-018). Includes the SSM attachment and scoped ECR and S3 policies. |
-| Wazuh EC2 Terraform definition + templated user-data (Lab) | **Partial (hardened)** | Dedicated SG, IMDSv2, encrypted `gp3` root volume, real outputs all done (D-019); **runtime not applied**; consumes the shared Security AMI, the Lab identity, and Security ECR/S3 via explicit variables |
+| Wazuh EC2 Terraform definition + templated user-data (Lab) | **Deployed, validated, and removed** | Dedicated SG, IMDSv2, and an encrypted `gp3` root volume. Uses the shared Security AMI, persistent Lab identity, and Security ECR/S3 via explicit inputs. |
 | Persistent Packer build network + least-privilege execution role (`terraform/packer-build/`) | **Applied in Security (live verified)** | VPC `10.10.0.0/24`, subnet, IGW, no-ingress SG, SSM builder profile, execution role (D-012/D-013). Code is account-agnostic; originally applied in Management |
 | Packer base AMI (Ubuntu 24.04 + Docker/Compose/AWS CLI v2/`vm.max_map_count`/SSM) | **Available (live verified)** | Security owns `ami-0c65176e77736e736` in `us-east-2`. The bake and smoke test are operator-reported. |
 | Golden AMI cross-account share to Lab | **Live verified** | Lab visibility, launch permission, and access to the backing snapshot are verified. The Lab launch and SSM smoke test are operator-reported. |
 | Persistent ECR + S3 artifact layer + cross-account access (`terraform/wazuh-artifacts/`, Security) | **Applied and verified** | 3 private `IMMUTABLE` ECR repos + artifact bucket (block-public-access, SSE-S3, TLS-deny policy) — D-016; **plus** unconditional cross-account ECR/S3 policies granted to the Lab identity root's role, single apply (D-018) |
-| End-to-end **runtime** Wazuh deploy validated via SSM (Lab) | **Pending** | The next step is a separately authorized runtime plan review and SSM validation after deployment. |
-| Multi-account model (Management / Security / Lab) | **Accepted (D-014); build path live verified** | Accounts + SSO permission sets exist; Security owns the build stack, AMI, and deployed artifact destinations. Lab runtime is pending. |
+| End-to-end **runtime** Wazuh deploy validated via SSM (Lab) | **Validated** | Bootstrap, service health, operator Dashboard sign-in, and authenticated Manager API connectivity passed. |
+| Multi-account model (Management / Security / Lab) | **Accepted (D-014); deployed** | Security owns the build stack, AMI, and deployed artifact destinations. Lab owns the runtime and runtime identity. |
 | CloudTrail, Security Hub, GuardDuty, Config, CloudWatch | **Planned** | Not present |
 | `Security Hub → EventBridge → Firehose → S3 → SQS → Wazuh` ingestion | **Planned** | Not present |
 | `Security Hub/EventBridge → Step Functions → selective response` (Lambda/SNS) | **Planned** | Not present |
@@ -51,7 +50,8 @@ Legend: **Current** = implementation proves it exists (not necessarily deployed)
 end-to-end and recorded · **Planned** = accepted direction, not implemented · **Deferred** =
 intentionally excluded from the current phase. The Packer build path (build network,
 execution role, base AMI, Lab share) and persistent artifact infrastructure were verified
-through live AWS reads. End-to-end Wazuh runtime validation remains pending.
+through live AWS reads. Lab cleanup passed and persistent Lab and Security resources were
+reverified after teardown.
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
@@ -84,7 +84,7 @@ flowchart LR
         ART["Persistent ECR repos + S3 bucket (published and verified)"]
     end
 
-    subgraph Lab["Lab account (Phase 1 — pending apply)"]
+    subgraph Lab["Lab account (runtime validated and removed)"]
         RT["Private VPC + VPC endpoints<br/>Wazuh EC2 reached via SSM"]
     end
 
@@ -123,9 +123,8 @@ build stack. The operator reported a successful Lab launch and SSM smoke test. T
 Lab runtime identity and the Security artifact infrastructure and grants were deployed
 and verified against Terraform state.
 
-**Remaining Phase 1 work.** Review the [Lab runtime handoff](docs/CURRENT_STATE.md#exact-next-logical-task)
-after separately authorizing the plan. Deploy the runtime, validate Wazuh through SSM,
-and verify teardown after testing.
+The deployed Lab instance, root volume, and network were removed after validation.
+The Phase 1 feature branch is ready for pull request review. [Phase 1 handoff](docs/CURRENT_STATE.md#exact-next-logical-task)
 
 Canonical breakdown — remaining work, completion gaps, open decisions, and the exact next
 task: **[docs/CURRENT_STATE.md](docs/CURRENT_STATE.md)** (kept current; not duplicated here).
@@ -141,7 +140,7 @@ task: **[docs/CURRENT_STATE.md](docs/CURRENT_STATE.md)** (kept current; not dupl
 | [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md) | **Primary development-handoff document.** Phase status, blockers, next task. |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased plan (Phase 0–6) with status labels. |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Lightweight architecture decision log. |
-| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Operational skeleton for deploy/validate/destroy (steps marked *Not yet operational* where applicable). |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Verified Phase 1 deployment, validation, and runtime teardown procedures. |
 
 Before contributing, read [AGENTS.md](AGENTS.md) — it defines the documentation reading
 order, the source-of-truth hierarchy, and the handoff requirements every change must follow.
@@ -169,7 +168,7 @@ terraform/wazuh-runtime-identity/  Terraform root - persistent Lab EC2 IAM ident
   providers.tf variables.tf iam.tf outputs.tf                                       apply BEFORE wazuh-artifacts
 terraform/wazuh-artifacts/    Terraform root - persistent ECR + S3 artifact layer + cross-account policies — SECURITY account (D-016/D-018)   APPLIED (live verified)
   providers.tf variables.tf ecr.tf storage.tf outputs.tf                            apply AFTER wazuh-runtime-identity
-terraform/wazuh-project/      Terraform root - disposable Wazuh runtime — LAB account (D-006/D-014/D-017/D-019)   NOT applied
+terraform/wazuh-project/      Terraform root - disposable Wazuh runtime — LAB account (D-006/D-014/D-017/D-019)   validated and torn down
   providers.tf variables.tf networking.tf endpoints.tf security.tf ec2.tf outputs.tf  apply LAST; owns no IAM/ECR/S3
   scripts/install-wazuh.sh.tftpl    EC2 user-data template — ECR registry passed in explicitly (D-017)
 ```

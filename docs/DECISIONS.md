@@ -164,8 +164,9 @@
   loopback for SSM port forwarding. The existing Security destinations, Lab grants, and
   version-independent AMI support this flow.
 - **Consequences:** The Wazuh 4.14.7 images and bundle were published and verified in
-  Security on November 30, 2026. The separately authorized Lab deployment and end-to-end
-  validation remain pending. See [publication evidence](CURRENT_STATE.md#november-30-security-publication-evidence).
+  Security on November 30, 2026. The December 3 Lab runtime verified cross-account
+  delivery, offline certificate generation, and service health. The artifacts were
+  reverified after runtime-only teardown. [Publication evidence](CURRENT_STATE.md#november-30-security-publication-evidence) · [Teardown evidence](CURRENT_STATE.md#december-3-lab-runtime-teardown-results)
   Evidence: [terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf),
   [scripts/install-wazuh.sh.tftpl](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl).
 
@@ -719,4 +720,5 @@ repositories and bucket contain the verified B2/B3 artifacts.
 - **Consequences:** closes the "EC2 hardening" and "useful runtime outputs" Phase 1
   completion gaps in [CURRENT_STATE.md](CURRENT_STATE.md). Root volume sizing remains a
   judgment call to revisit once real indexer storage behavior is observed.
-  **Implemented in code only — not applied.**
+  The December 3, 2026 runtime used these controls and passed deployment, validation,
+  and runtime-only teardown. [Lab teardown evidence](CURRENT_STATE.md#december-3-lab-runtime-teardown-results)

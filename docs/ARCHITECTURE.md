@@ -25,24 +25,25 @@ layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Pa
 > (`security` workspace), and the private golden AMI `ami-0c65176e77736e736` is available
 > to Lab in `us-east-2`. Management's legacy Packer stack was retired on November 22, 2026.
 > The historical AMI and snapshot remain in Management. The persistent Lab IAM identity,
-> Security artifact infrastructure, and Lab access policies are live verified. Publication
-> and the Lab runtime are pending.
+> Security artifact infrastructure, and Lab access policies are live verified. B2 and B3
+> were published and verified in Security. The disposable Lab runtime was deployed from
+> its reviewed saved plan, validated, and removed. [Lab teardown evidence](CURRENT_STATE.md#december-3-lab-runtime-teardown-results)
 > See [RUNBOOK.md](RUNBOOK.md).
 
 ### 1.1 Component status
 
 | Component | State | Evidence |
 | --- | --- | --- |
-| AWS account model | **Accepted: Management / Security / Lab (D-014); build path verified, Management stack retired, Lab identity and Security artifacts live, Lab runtime pending** | Four account-agnostic roots applied with the target account's credentials. |
+| AWS account model | **Accepted and deployed (D-014)** | Security owns build and artifacts. Lab owns the runtime and runtime identity. The Management build stack was retired. |
 | Region `us-east-2` | **Current** | `var.aws_region` default in [variables.tf](../terraform/wazuh-project/variables.tf); Packer default in [variables.pkr.hcl](../packer/variables.pkr.hcl) |
-| VPC `10.0.0.0/16` (DNS support + hostnames) | **Defined, deployment pending** | `aws_vpc.secops_lab_vpc` in [networking.tf](../terraform/wazuh-project/networking.tf) |
-| One private subnet `10.0.1.0/24` (`us-east-2a`) | **Defined, deployment pending** | `aws_subnet.private_1` in [networking.tf](../terraform/wazuh-project/networking.tf) |
-| Private route table + association | **Defined, deployment pending** | `aws_route_table.private_1_rt`, `aws_route_table_association.private_1` |
+| VPC `10.0.0.0/16` (DNS support + hostnames) | **Deployed and removed in Lab** | `aws_vpc.secops_lab_vpc` in [networking.tf](../terraform/wazuh-project/networking.tf) |
+| One private subnet `10.0.1.0/24` (`us-east-2a`) | **Deployed and removed in Lab** | `aws_subnet.private_1` in [networking.tf](../terraform/wazuh-project/networking.tf) |
+| Private route table + association | **Deployed and removed in Lab** | `aws_route_table.private_1_rt`, `aws_route_table_association.private_1` |
 | Lab runtime Internet Gateway | **Excluded by design** | The disposable runtime has private endpoints. The separate Security build VPC uses an Internet Gateway. |
 | No NAT Gateway | **Current (by design)** | no `aws_nat_gateway` anywhere — see [DECISIONS.md](DECISIONS.md) D-002 |
-| S3 gateway VPC endpoint (on the private route table) | **Defined, deployment pending** | `aws_vpc_endpoint.s3_gateway` in [endpoints.tf](../terraform/wazuh-project/endpoints.tf) |
-| Interface endpoints: `ssm`, `ssmmessages`, `ec2messages`, `ecr.api`, `ecr.dkr` | **Defined, deployment pending** | `aws_vpc_endpoint.interface_endpoints` (`for_each` over `local.interface_services`) |
-| Endpoint security group (443 from `subnet_cidr` only) | **Defined, deployment pending** | `aws_security_group.vpc_endpoints` in [endpoints.tf](../terraform/wazuh-project/endpoints.tf) |
+| S3 gateway VPC endpoint (on the private route table) | **Deployed and removed in Lab** | `aws_vpc_endpoint.s3_gateway` in [endpoints.tf](../terraform/wazuh-project/endpoints.tf) |
+| Interface endpoints: `ssm`, `ssmmessages`, `ec2messages`, `ecr.api`, `ecr.dkr` | **Deployed and removed in Lab** | `aws_vpc_endpoint.interface_endpoints` (`for_each` over `local.interface_services`) |
+| Endpoint security group (443 from `subnet_cidr` only) | **Deployed and removed in Lab** | `aws_security_group.vpc_endpoints` in [endpoints.tf](../terraform/wazuh-project/endpoints.tf) |
 | EC2 IAM role + instance profile (persistent, **Lab** — D-018) | **Applied and verified** | `aws_iam_role.wazuh_ec2`, `aws_iam_instance_profile.wazuh_ec2` in [terraform/wazuh-runtime-identity/iam.tf](../terraform/wazuh-runtime-identity/iam.tf) — moved out of `wazuh-project/roles.tf` (removed, D-018) so it can be applied before `wazuh-artifacts` |
 | `AmazonSSMManagedInstanceCore` attached | **Applied and verified** | `aws_iam_role_policy_attachment.wazuh_ssm` in [terraform/wazuh-runtime-identity/iam.tf](../terraform/wazuh-runtime-identity/iam.tf) |
 | Scoped cross-account ECR pull policy (auth `*`; pull scoped to deterministic repo ARNs built from `var.security_account_id`) | **Applied and verified** | `aws_iam_role_policy.wazuh_ecr_pull` in [terraform/wazuh-runtime-identity/iam.tf](../terraform/wazuh-runtime-identity/iam.tf) (D-018) |
@@ -50,14 +51,14 @@ layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Pa
 | 3 private ECR repos, `IMMUTABLE`, scan-on-push (persistent, Security, D-016) | **Published and verified** | [ECR resources](../terraform/wazuh-artifacts/ecr.tf). B2 verified all three pinned Wazuh `4.14.7` digests. |
 | S3 artifact bucket (`...-artifacts-<account_id>`, block-public-access, SSE-S3, TLS-deny policy) (persistent, Security, D-016) | **Published and verified** | [S3 resources](../terraform/wazuh-artifacts/storage.tf). B3 verified the exact 14-object bundle under `wazuh/`. |
 | Cross-account ECR repo policy + S3 bucket policy for the Lab runtime | **Applied and verified** | [terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf) `aws_ecr_repository_policy.lab_pull` + [storage.tf](../terraform/wazuh-artifacts/storage.tf) Lab-read statements, both granted to `var.lab_runtime_role_arn` (**required**, no default — sourced from `terraform/wazuh-runtime-identity/`, applied first). D-018 — single apply, no re-apply |
-| Wazuh EC2 instance (`c5a.xlarge`, private subnet, existing instance profile, templated user-data) | **Partial (hardened, not applied)** | [ec2.tf](../terraform/wazuh-project/ec2.tf) — dedicated security group (zero ingress), `associate_public_ip_address = false`, `metadata_options` (IMDSv2 required), encrypted `gp3` `root_block_device` (D-019), depends on `var.wazuh_ami_id` (no default) |
+| Wazuh EC2 instance (`c5a.xlarge`, private subnet, existing instance profile, templated user-data) | **Validated and removed in Lab** | [ec2.tf](../terraform/wazuh-project/ec2.tf) — no public IP, IMDSv2 required, encrypted `gp3` root volume, and dedicated security group with zero ingress. |
 | Packer Ubuntu 24.04 base AMI | **Available in Security (live verified)** | `ami-0c65176e77736e736` in `us-east-2`. The bake and smoke test are operator-reported. |
 | Golden AMI cross-account share to Lab | **Permissions and visibility verified** | Lab has launch permission and direct access to the unencrypted backing snapshot (D-015). The Lab launch and SSM smoke test are operator-reported. |
-| EC2 user-data bootstrap | **Implemented locally; Lab validation pending** | [Bootstrap](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) verifies the S3 bundle, pulls the pinned ECR stack, loads the S3 generator image, and generates local certificates and credentials before Compose starts. |
-| Wazuh Compose and configuration artifact set | **Implemented and staged locally** | [Wazuh source tree](../wazuh/). The generator has networking disabled. Only the dashboard is bound to a host port, on loopback for SSM. |
-| Terraform outputs (runtime root) | **Defined, pending deployment** | [outputs.tf](../terraform/wazuh-project/outputs.tf) defines instance ID, SSM command, and security group ID (D-019). |
+| EC2 user-data bootstrap | **Validated in Lab** | [Bootstrap](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) verified the S3 bundle, pulled pinned images, generated certificates and credentials, and started Compose. [Lab evidence](CURRENT_STATE.md#december-3-lab-runtime-deployment) |
+| Wazuh Compose and configuration artifact set | **Published and verified** | [Wazuh source tree](../wazuh/). Security hosts the 14 objects. The generator has networking disabled, and the dashboard binds to loopback for SSM. |
+| Terraform outputs (runtime root) | **Captured from Lab state** | [Instance ID, SSM command, and security group ID](CURRENT_STATE.md#december-3-lab-runtime-deployment). |
 | Remote state backend | **Not present** | no `backend` block; local state (git-ignored) |
-| Runtime Wazuh `terraform apply` (`terraform/wazuh-project/`) | **Not applied** | the `10.0.0.0/16` runtime VPC and all runtime resources exist only as code — nothing runtime-side is deployed |
+| Runtime lifecycle (`terraform/wazuh-project/`) | **Validated in Lab** | The two reviewed saved plans created and then removed the same 13 resources. Runtime state is empty. |
 
 **Packer build network** ([terraform/packer-build/](../terraform/packer-build/), [DECISIONS.md](DECISIONS.md) D-012) — **applied in AWS; exercised by a successful `packer build`**:
 
@@ -107,22 +108,23 @@ flowchart TB
     EC2 -. "base AMI (Validated, Security-owned) — see §1.4" .-> PACKER["Packer AMI build (Security account, separate build VPC)"]
 ```
 
-> The Wazuh runtime VPC above is **code only — not applied**. The Packer build VPC (§1.4) is
-> a separate, isolated network; there is no connectivity between the two.
+> The diagram depicts the tested runtime configuration. The runtime VPC was removed
+> after validation. The isolated Packer build VPC (§1.4) remains in Security.
 
-### 1.3 Known-incomplete parts of the current Wazuh path
+### 1.3 Verified Phase 1 Wazuh prerequisites and hardening
 
-[CURRENT_STATE.md](CURRENT_STATE.md) is canonical for the blocker/gap model. Summary:
+The Phase 1 prerequisites and hardening below were exercised in the Lab lifecycle.
+[Validation and teardown evidence](CURRENT_STATE.md#december-3-lab-runtime-teardown-results)
 
-**Hard deployment blockers** (the deployment cannot succeed until these are resolved):
+**Verified deployment prerequisites**
 
-| ID | Gap | Effect |
+| ID | Prerequisite | Evidence |
 | --- | --- | --- |
-| ~~B1~~ | **DONE.** [packer/scripts/install-wazuh-base.sh](../packer/scripts/install-wazuh-base.sh) installs host prerequisites only and was proven by a successful build + AMI smoke test (2026-09-07). |
-| B2 | Three Security ECR images published and verified | Lab first boot must pull all three reviewed manifests. |
-| B3 | Fourteen Security S3 objects published and verified | Lab first boot checks the S3 payload before loading the offline generator and starting Compose. |
+| B1 | Host prerequisites baked into the base AMI | [Packer provisioner](../packer/scripts/install-wazuh-base.sh). Build and smoke test passed. |
+| B2 | Three Security ECR images published and verified | Lab first boot pulled all three reviewed manifests. |
+| B3 | Fourteen Security S3 objects published and verified | Lab first boot verified all 14 objects and used the offline generator. |
 
-**Phase 1 completion / hardening gaps** (needed to *finish* Phase 1):
+**Completed hardening**
 
 | Gap | Effect |
 | --- | --- |
@@ -191,11 +193,11 @@ wildcard, no copy into Lab.
 
 Everything in this section is **Planned** unless a box is explicitly marked otherwise.
 
-### 2.1 Account model (Accepted — D-014; build path migrated, rest pending)
+### 2.1 Account model (Accepted, D-014)
 
-> **Migration steps 1–8 are complete.** The Security build and artifact stacks, Lab AMI
-> share, and Lab runtime identity are live verified. Step 8 published and verified the artifacts.
-> Step 9 covers the separately authorized disposable Lab runtime (D-018).
+> Migration steps 1–9 were exercised. Dashboard access and authenticated Manager API
+> connectivity passed. The disposable runtime was removed, and post-teardown checks
+> verified Security and the permanent Lab identity.
 
 ```mermaid
 flowchart TB
@@ -215,7 +217,7 @@ flowchart TB
 
     subgraph LAB["Lab account"]
         IDENT["Persistent EC2 IAM identity<br/>(terraform/wazuh-runtime-identity/, D-018 — live verified)<br/>applied BEFORE Security's grant"]
-        RT["Disposable Wazuh runtime<br/>(terraform/wazuh-project/, D-006 — coded, apply pending)"]
+        RT["Disposable Wazuh runtime<br/>(terraform/wazuh-project/, D-006 — validated and removed)"]
         HOSTS["Windows + Linux test hosts · Wazuh agents<br/>security test scenarios (Planned)"]
         SPRINT["SprintOps Tracker dev/test (Planned)"]
     end
@@ -283,7 +285,7 @@ Response is **selective** by design — see [DECISIONS.md](DECISIONS.md) D-004.
 flowchart TB
     subgraph LABX["Lab account (D-014)"]
         HOSTS["Windows + Linux hosts<br/>Wazuh agents (Planned)"]
-        WZX["Disposable Wazuh runtime<br/>Phase 1: private networking + SSM only (pending apply)"]
+        WZX["Disposable Wazuh runtime<br/>Phase 1: private networking + SSM validated"]
     end
     subgraph SECX["Security account (D-014)"]
         GAMIX["Golden AMI owner + persistent ECR/S3 (D-015/D-016)"]
@@ -332,9 +334,9 @@ See [DECISIONS.md](DECISIONS.md) for full records. Summary:
 | D-011 | Custom AMI = stable host prerequisites only; runtime layer owns Wazuh deployment state (version, images, config, certs). | Accepted |
 | D-012 | Persistent dedicated Packer build network (own Terraform root); ephemeral builder with explicit public egress, no public admin ingress, SSM Session Manager management, IMDSv2; deterministic fail-closed resource selection. **PB-1 COMPLETE** — applied + build-validated. | Accepted |
 | D-013 | Least-privilege IAM identity for running Packer: `cloud-secops-lab-packer-execution-role` trusted only by the `CloudGuardOperator` IAM Identity Center role (resilient `ArnLike` pattern), assumed by Packer; separate from the builder instance role; bootstrap apply via `AdministratorAccess`. **PB-4 COMPLETE** — applied + build-validated (in Management). | Accepted |
-| D-014 | Adopt the three-account model (Management / Security / Lab) with named permission sets. Terraform stays account-agnostic. Supersedes D-007. Migration steps 1–8 are complete. The Security build stack, AMI share, and artifact publication are verified. | Accepted |
+| D-014 | Adopt the three-account model (Management / Security / Lab) with named permission sets. Terraform stays account-agnostic. Supersedes D-007. Migration steps 1–9 are complete, including runtime-only teardown. | Accepted |
 | D-015 | Golden AMI owned by Security, privately shared to Lab with explicit AMI and snapshot grants (`ami_users` / `snapshot_users` = required `var.lab_account_id`); never public, no wildcard, no copy; unencrypted boot volume so no KMS today (CMK deferred if encryption is added). Exercised, operator-reported. | Accepted |
 | D-016 | Persistent Wazuh artifact layer (ECR + S3) is its own Terraform root `terraform/wazuh-artifacts/` in the Security account; SSE-S3 + TLS-deny bucket policy. Applied and verified. | Accepted |
-| D-017 | `terraform/wazuh-project/` no longer owns ECR/S3 — consumes Security-owned resources via explicit, required variables (never `data.aws_caller_identity`). IAM-ownership and apply-order details **revised by D-018**. Code only, not applied. | Accepted |
-| D-018 | The persistent Lab IAM root owns the EC2 role and instance profile. Its ECR/S3 policy derives from `var.security_account_id`. The Security artifact root uses the Lab role ARN to grant access in one apply. Apply order is identity → artifacts → runtime. Identity, grants, and publication are verified. The Lab runtime is pending. | Accepted |
-| D-019 | Wazuh runtime EC2 hardening: dedicated security group (zero ingress; egress scoped to the VPC interface endpoints + S3 gateway endpoint prefix list), no public IP, IMDSv2 required, encrypted `gp3` root volume (50 GB reference), and real outputs (`instance_id`, `ssm_start_session_command`, `security_group_id`). Code only, not applied. | Accepted |
+| D-017 | `terraform/wazuh-project/` consumes Security-owned ECR and S3 via required inputs. D-018 defines IAM ownership and apply order. | Accepted |
+| D-018 | The persistent Lab IAM root owns the EC2 role and instance profile. The Security artifact root grants access to the Lab role ARN. Identity → artifacts → runtime was applied in that order. | Accepted |
+| D-019 | The Wazuh EC2 instance uses a dedicated security group, has no public IP, requires IMDSv2, and has an encrypted 50 GiB `gp3` root volume. Terraform outputs were captured from Lab state. | Accepted |

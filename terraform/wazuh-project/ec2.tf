@@ -23,6 +23,13 @@ resource "aws_instance" "wazuh" {
 
   iam_instance_profile = var.wazuh_runtime_instance_profile_name
 
+  # User-data needs the private S3/ECR path at launch and SSM is the admin path.
+  # The instance security group already depends on the S3 gateway endpoint.
+  depends_on = [
+    aws_route_table_association.private_1,
+    aws_vpc_endpoint.interface_endpoints,
+  ]
+
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"

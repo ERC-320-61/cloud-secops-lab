@@ -13,16 +13,17 @@
 > "Code exists but has never been deployed" is **Implemented** or **Partial**, never
 > **Validated**. Phase exit criteria require **Validated**.
 
-**Phase 1 — Private Wazuh Platform is in progress.** The Packer prerequisites and
+**Phase 1 — Private Wazuh Platform is complete.** The Packer prerequisites and
 build-path migration are complete. The Management Packer stack was retired on November 22,
 2026. The Security build and artifact stacks, Lab AMI share, and persistent Lab EC2
 identity were verified live. B2 and B3 were published and verified on November 30, 2026.
-Lab runtime plan review, deployment, and validation remain pending.
+The disposable Lab runtime was deployed, validated, and torn down on December 3, 2026.
+Post-teardown checks verified Lab and Security persistent resources and Management rollback artifacts.
 
 | Phase | Title | Status |
 | --- | --- | --- |
 | 0 | Repository / Project Foundation | Complete (merged) |
-| 1 | Private Wazuh Platform | In progress. Packer migration, Management retirement, Lab identity, and Security B2/B3 publication are complete. Lab runtime validation remains. |
+| 1 | Private Wazuh Platform | **Complete.** Deploy, validate, and teardown passed. Pull request review remains. |
 | 2 | AWS Security Sources | Planned |
 | 3 | AWS Findings → Wazuh Integration | Planned |
 | 4 | Selective Automated Response | Planned |
@@ -48,13 +49,13 @@ version control alone.
 | `docs/CURRENT_STATE.md` (handoff) | Complete — must be kept updated every substantial task |
 | `docs/ROADMAP.md` | Complete (this file) |
 | `docs/DECISIONS.md` | Complete |
-| `docs/RUNBOOK.md` | Complete (runtime steps still *Not yet operational* — that is Phase 1 work, not a Phase 0 gap) |
+| `docs/RUNBOOK.md` | Complete. Runtime operations and evidence are tracked in Phase 1. |
 
 Engineering-hygiene items below are **backlog**, not Phase 0 blockers — see [Backlog](#backlog).
 
 ---
 
-## Phase 1 — Private Wazuh Platform  *(current)*
+## Phase 1 — Private Wazuh Platform *(complete)*
 
 Goal: **the private single-node Wazuh deployment is deployable and Validated through SSM.**
 Nothing in Phase 2+ starts until this is done. Canonical blocker/gap detail:
@@ -100,23 +101,26 @@ Nothing in Phase 2+ starts until this is done. Canonical blocker/gap detail:
 > The original Security bake and Lab smoke test are operator-reported. The live
 > infrastructure and image evidence are recorded in [CURRENT_STATE.md](CURRENT_STATE.md#migration-and-retirement-evidence).
 
-### Runtime Wazuh deployment — REMAINING (Planned)
+### Runtime Wazuh deployment and validation
 
 | Item | Status | Blocker / note |
 | --- | --- | --- |
-| Wazuh stack artifacts (Compose, offline generator, manager/indexer/dashboard config, **4.14.7**) | Published and verified | **B3**. Offline certificate generation validated locally. Lab bootstrap verification follows deployment. |
+| Wazuh stack artifacts (Compose, offline generator, manager/indexer/dashboard config, **4.14.7**) | **Validated in Lab** | **B3**. Lab verified the downloaded bundle and generated certificates offline. |
 | S3 artifact publishing workflow (to the Security artifact bucket) | **Validated** | **B3**. All 14 `wazuh/` keys and SHA-256 values verified in Security. |
 | ECR image mirror/publish workflow (to the Security ECR repos, Wazuh **4.14.7**) | **Validated** | **B2**. All three immutable tags and `linux/amd64` manifest digests verified in Security. |
-| Cross-account ECR/S3 policies for the Lab runtime | **Deployed and verified** | The Security grants match the Lab identity-side permissions (D-018). Live runtime pulls and sync follow publication. |
+| Cross-account ECR/S3 policies for the Lab runtime | **Validated in Lab** | The runtime role synced and verified the S3 bundle and pulled all three pinned ECR images (D-018). |
 | ~~EC2 hardening: dedicated security group~~ | **Done (D-019)** | [security.tf](../terraform/wazuh-project/security.tf) — zero ingress; egress scoped to the VPC endpoints only |
 | ~~EC2 hardening: explicit root volume sizing~~ | **Done (D-019)** | Encrypted `gp3`, 50 GB reference size |
 | ~~EC2 hardening: IMDSv2 enforcement~~ | **Done (D-019)** | `http_tokens = "required"`, hop limit 1 |
 | ~~Useful Terraform outputs~~ | **Done (D-019)** | `instance_id`, `ssm_start_session_command`, `security_group_id` |
-| Runtime deployment gate | B2/B3 verified | The Lab runtime plan and apply require separate authorization. See [acceptance criteria](CURRENT_STATE.md#exact-next-logical-task). |
-| Runtime `terraform apply` of `terraform/wazuh-project/` in **Lab** (`10.0.0.0/16` VPC + EC2 from the shared AMI) | Planned | Deployment awaits Lab authorization. The required persistent identity and artifact outputs are available. |
+| Runtime deployment gate | **Passed** | B2/B3 and the exact saved plan were verified before the authorized apply. |
+| Lab runtime deployment planning (migration step 9) | **Reviewed** | State-locked saved plan verified with 13 creates, 0 changes, and 0 destructions. [Saved plan evidence](CURRENT_STATE.md#december-3-runtime-planning-review) |
+| Runtime `terraform apply` of `terraform/wazuh-project/` in **Lab** (`10.0.0.0/16` VPC + EC2 from the shared AMI) | **Applied** | 13 added, 0 changed, 0 destroyed. [Deployment evidence](CURRENT_STATE.md#december-3-lab-runtime-deployment) |
 | Remove the superseded `ecr.tf` / `storage.tf` from `terraform/wazuh-project/` | **Done** | resources removed; the root now consumes Security-owned ECR/S3 via explicit variables instead of owning them. `stash@{0}` still exists and now targets a deleted file — do not pop/apply/drop it; see [CURRENT_STATE.md](CURRENT_STATE.md) |
-| Working Wazuh dashboard via SSM port forwarding | Planned | depends on the runtime deploy + B2/B3 |
-| Full deploy → validate → destroy run of the runtime, recorded | Planned | **Phase-exit** gate |
+| Lab first boot and service health | **Validated in Lab** | EC2 and SSM online. Cloud-init, ECR/S3, certificates, credentials, Manager processes, Indexer green, and Dashboard loopback TLS passed. |
+| Working Wazuh dashboard via SSM port forwarding | **Validated in Lab** | Operator verified the SSM tunnel, administrator sign-in, and Overview. A separate probe verified authenticated Manager API connectivity from the Dashboard container. |
+| Runtime-only teardown plan | **Reviewed** | Locked saved plan shows 0 additions, 0 changes, and 13 destructions. [Teardown plan evidence](CURRENT_STATE.md#december-3-lab-runtime-teardown-plan) |
+| Full deploy → validate → destroy run of the runtime, recorded | **Validated in Lab** | 13 resources removed, runtime state empty, and persistent Lab and Security resources reverified. [Teardown results](CURRENT_STATE.md#december-3-lab-runtime-teardown-results) |
 
 ### Phase 1 exit criteria
 
@@ -135,11 +139,12 @@ bootstrap no longer derives the ECR registry from its own (Lab) account identity
 EC2 gained a dedicated SG, IMDSv2, an encrypted root volume, and real outputs (D-019). **No
 Terraform/Packer was run for this part.**
 
-**Remaining:** With separate Lab authorization, review the `terraform/wazuh-project/`
-plan and apply using the earlier roots' outputs. Verify bootstrap
-checksums, image pulls, offline certificates, generated credentials, and manager/indexer/dashboard
-health through SSM. Confirm dashboard login through the SSM port forward. Destroy the runtime
-only and verify cleanup. Record the results in [CURRENT_STATE.md](CURRENT_STATE.md).
+**Verified in Lab:** The locked saved plan deployed 13 resources. Bootstrap, cross-account
+artifacts, offline certificates, generated credentials, and service health passed through SSM.
+
+**Exit criteria met:** The runtime teardown removed all 13 resources. Persistent Lab and
+Security resources and the retained Management rollback artifacts were verified afterward.
+[Current State](CURRENT_STATE.md#exact-next-logical-task)
 
 ---
 
