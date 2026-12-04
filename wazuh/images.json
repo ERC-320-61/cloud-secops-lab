@@ -1,0 +1,12 @@
+{
+  "version": "4.14.7",
+  "platform": "linux/amd64",
+  "region": "us-east-2",
+  "account": "641328361976",
+  "project": "cloud-secops-lab",
+  "images": {
+    "wazuh-manager": "sha256:5883343edf44eaa53450b96bbbfdee5120d668d0abd3ae19e8f3f08625d374d4",
+    "wazuh-indexer": "sha256:855e6f84eb92b0097f190f31dc5390c914ef9ad273a1f6a8adeaeae5e5391c4d",
+    "wazuh-dashboard": "sha256:5e0b6016697c5a6cd548b86cec32cd84e9426e69ac73066d033a3e21862e8e38"
+  }
+}

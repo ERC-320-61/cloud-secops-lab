@@ -10,3 +10,4 @@
 *.tftpl   text eol=lf
 *.tf      text eol=lf
 *.hcl     text eol=lf
+/wazuh/** text eol=lf
