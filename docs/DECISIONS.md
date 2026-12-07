@@ -24,7 +24,7 @@
 - **Consequences:** Requires `ssm`, `ssmmessages`, `ec2messages` interface endpoints
   (present) and `AmazonSSMManagedInstanceCore` on the instance role (present). Operators need
   AWS credentials + the SSM plugin. Evidence: [endpoints.tf](../terraform/wazuh-project/endpoints.tf),
-  [roles.tf](../terraform/wazuh-project/roles.tf).
+  [persistent Lab role](../terraform/wazuh-runtime-identity/iam.tf) (D-018).
 
 ---
 
@@ -40,8 +40,9 @@
   scoped to named services.
 - **Consequences:** Anything the instance needs from the internet (e.g. pulling Wazuh
   container images or OS packages at runtime) must instead be pre-baked into the AMI or
-  staged in ECR/S3. This is a direct cause of the hard deployment blockers in
-  [CURRENT_STATE.md](CURRENT_STATE.md). Interface endpoints themselves carry recurring
+  staged in ECR/S3. This drove the B1–B3 deployment blockers. They were resolved by the
+  baked AMI and the Security ECR and S3 artifacts, and the December 3, 2026 Lab run
+  validated the result (see [CURRENT_STATE.md](CURRENT_STATE.md)). Interface endpoints themselves carry recurring
   hourly and data-processing cost, so the environment is temporary by design and should be
   destroyed after each validation session (see D-006).
 
@@ -60,7 +61,7 @@
 - **Consequences:** The Phase 3 ingestion path
   (`Security Hub → EventBridge → Firehose → S3 → SQS → Wazuh`) is one-directional into
   Wazuh. Wazuh is not expected to write findings back or to be queried as the source of
-  truth.
+  truth. D-022 retains findings authority and evaluates the delivery path before implementation.
 
 ---
 
@@ -93,7 +94,8 @@
 
 ## D-006 — Temporary environment lifecycle
 
-- **Status:** Accepted
+- **Status:** Superseded by **D-021** for platform-wide lifecycle (2026-12-06).
+  The disposable Lab runtime continues to use this lifecycle.
 - **Context:** Running the full lab continuously is expensive and unnecessary.
 - **Decision:** Operate on `deploy → test → validate → document → destroy`. The repository is
   permanent; deployed environments are short-lived.
@@ -188,8 +190,8 @@
   [terraform/wazuh-artifacts/storage.tf](../terraform/wazuh-artifacts/storage.tf)
   (`aws_s3_bucket_server_side_encryption_configuration` + `aws_s3_bucket_policy` deny-non-TLS).
   The legacy bucket definition in
-  [terraform/wazuh-project/storage.tf](../terraform/wazuh-project/storage.tf) has SSE-S3 but
-  **no** TLS-deny policy yet; it is superseded (D-016) and slated for removal.
+  `terraform/wazuh-project/storage.tf` had SSE-S3 without a TLS-deny policy. D-016
+  superseded it, and D-017 removed the file.
 
 ---
 
@@ -320,8 +322,11 @@
   permission set, which resolves to an `AWSReservedSSO_CloudGuardOperator_<suffix>` role
   whose suffix is regenerated on every permission-set re-provisioning. Packer needs more
   than SSM but far less than the operator's day-to-day access, and the credentials it uses
-  must be attributable and bounded. No AWS account ID is committed to source — Terraform
-  discovers it (`data.aws_caller_identity`).
+  must be attributable and bounded. Terraform discovers the account ID at apply time
+  (`data.aws_caller_identity`). Other account IDs come from variables or the Git-ignored
+  local `.env.local`, and the documentation does not include them. The known exception is
+  `wazuh/images.json`, which pins the Security account for artifact publication. Git
+  history before the December 6, 2026 cleanup still contains account IDs.
 - **Decision:**
   - **Access model:**
 
@@ -349,12 +354,21 @@
     lifecycle, EBS-AMI creation, a temporary SSH key pair, `iam:PassRole` **only** on
     `cloud-secops-lab-packer-build-ssm-role` (`iam:PassedToService = ec2.amazonaws.com`),
     `iam:GetInstanceProfile` on the builder profile, SSM SSH-session actions, and — added
-    for **D-015** — `ec2:ModifyImageAttribute` + `ec2:ModifySnapshotAttribute` scoped to
-    this region's `image/*` and `snapshot/*` (the launch-permission share to Lab; these
-    cannot make an image or snapshot public). **Not** granted: `ec2:*`, security-group
+    for **D-015** — `ec2:ModifyImageAttribute` + `ec2:ModifySnapshotAttribute` on this
+    region's `image/*` and `snapshot/*`, used for the launch-permission share to Lab.
+    **Correction (2026-12-06):** these two actions have no conditions and apply to every
+    image and snapshot in the account and region. IAM therefore does not prevent the role
+    from making an image or snapshot public or sharing it with another account. Only the
+    Packer configuration limits the share to `var.lab_account_id`. The EC2 lifecycle
+    actions (`RunInstances`, `StopInstances`, `TerminateInstances`, `CreateImage`, key
+    pair, and `CreateTags`) are also granted on `*` without conditions. Planned fix,
+    tracked for Phase 2A.3: add tag conditions to these statements and enable account-level
+    AMI and EBS snapshot block-public-access. The code and account-setting changes are
+    separate authorized tasks. **Not** granted: `ec2:*`, security-group
     create/modify/authorize, spot/fleet, KMS, ECR/S3 application access, Security
     Hub/GuardDuty, Terraform-management, AMI copy/deregister, or IAM role create/delete.
-    Full action list in [CURRENT_STATE.md](CURRENT_STATE.md) PB-4.
+    The full action list is in
+    [terraform/packer-build/packer-execution-role.tf](../terraform/packer-build/packer-execution-role.tf).
   - **The builder instance role** (`cloud-secops-lab-packer-build-ssm-role`,
     `AmazonSSMManagedInstanceCore` only) stays **separate** from the execution role.
   - **Packer wiring:** `packer/wazuh-ami.pkr.hcl` has an `assume_role` block referencing
@@ -390,7 +404,8 @@
 
 ## D-014 — Adopt the three-account model (Management / Security / Lab)
 
-- **Status:** Accepted (2026-09-08) — supersedes **D-007**
+- **Status:** Superseded by **D-020** as the target account model (2026-12-06).
+  Originally accepted on 2026-09-08 and superseded **D-007**. Retained as the Phase 1 record.
 - **Context:** The charter always described a Management / Security / Lab account model as
   the target. That model is now real: the three accounts exist under AWS Organizations, and
   IAM Identity Center (in Management) provisions permission sets into each. CloudGuard has
@@ -416,7 +431,10 @@
   Routine Packer runs use `security`; bootstrap/`terraform apply` of the Security roots uses
   `security-admin`; the Lab runtime uses `lab-admin` (or a dedicated runtime execution role
   later).
-- **Decision — Terraform code stays account-agnostic.** No account IDs are committed. Each
+- **Decision — Terraform code stays account-agnostic.** The Terraform code contains no
+  account IDs. Account IDs come from variables or the Git-ignored local `.env.local`, and
+  the documentation does not include them. The known exception is `wazuh/images.json`.
+  Git history before the December 6, 2026 cleanup still contains account IDs. Each
   root discovers its account at apply time (`data.aws_caller_identity`); "which account"
   is chosen entirely by which profile/permission set runs the apply. The one genuine
   cross-account value — the Lab account ID for AMI sharing — is an explicit required Packer
@@ -432,14 +450,15 @@
   6. Apply `terraform/wazuh-runtime-identity/` in **Lab** (`lab-admin`). — **Done and live verified on 2026-11-22** (D-018)
   7. Apply `terraform/wazuh-artifacts/` in **Security** (`security-admin`) with the Lab role ARN. — **Done and live verified on 2026-11-22**
   8. Complete B3 (artifact set + S3 publish) and B2 (ECR image mirror). — Published and verified on 2026-11-30
-  9. Deploy the disposable Wazuh runtime in **Lab**. — Planned
+  9. Deploy the disposable Wazuh runtime in **Lab**. — Deployed, validated, and torn down on 2026-12-03.
+     [Runtime lifecycle evidence](CURRENT_STATE.md#december-3-lab-runtime-teardown-results)
 - **Deployment evidence (2026-11-22).** The authorized Management destroy removed all
   12 resources from the `default` workspace. The historical AMI `ami-0b1bf8942dfc0daf1`
   and snapshot `snap-06190f206958fd70a` were retained. The Security `security` workspace
   still tracks 12 live resources. The Security AMI `ami-0c65176e77736e736` is available
   and visible to Lab. The original Security bake and Lab launch and SSM smoke test remain
   operator-reported. See [CURRENT_STATE.md](CURRENT_STATE.md) for verification details.
-- **Consequences:** [ARCHITECTURE.md](ARCHITECTURE.md) target account model moves from
+- **Original consequences:** [ARCHITECTURE.md](ARCHITECTURE.md) target account model moves from
   Planned to Accepted (migration pending). [PROJECT_CHARTER.md](PROJECT_CHARTER.md) target
   account model is updated. The multi-account transition is now Phase 1 work, tracked in
   [CURRENT_STATE.md](CURRENT_STATE.md) and [ROADMAP.md](ROADMAP.md). D-007's open decision is
@@ -466,14 +485,22 @@
   - `lab_account_id` is a **required Packer variable with no default**
     ([packer/ami-sharing.pkr.hcl](../packer/ami-sharing.pkr.hcl)), supplied via
     `PKR_VAR_lab_account_id`. It is **non-secret account metadata** (a 12-digit account
-    number), but is still not committed to source.
+    number). Operators set it from `CLOUDGUARD_LAB_ACCOUNT_ID` in the Git-ignored local
+    `.env.local`. The Packer files and documentation do not contain it. Git history before the
+    December 6, 2026 cleanup still contains account IDs. The known exception in current
+    source is `wazuh/images.json`, which contains the Security account ID.
   - A Terraform-managed `aws_ami_launch_permission` step was **rejected**: it would have to
     reference a Packer-built AMI id, coupling Terraform state to a Packer artifact — the
     fragile coupling the design avoids. Packer already owns the AMI lifecycle, so the share
     belongs there.
   - The Packer execution role (D-013) gains exactly two narrowly scoped actions —
     `ec2:ModifyImageAttribute` and `ec2:ModifySnapshotAttribute` on this region's
-    `image/*` / `snapshot/*` — which is the whole mechanism and cannot publish or copy.
+    `image/*` / `snapshot/*`. They are the whole sharing mechanism, and they do not allow
+    copying. **Correction (2026-12-06):** they are not scoped to one image or to the Lab
+    account. The role could make any image or snapshot in the region public or share it
+    elsewhere. The Packer configuration, not IAM, restricts the share to Lab. Planned fix,
+    tracked for Phase 2A.3: tag conditions plus account-level AMI and EBS snapshot
+    block-public-access (see D-013). No code was changed by this correction.
 - **EBS snapshot / KMS implications:**
   - The deployed AMI uses an unencrypted backing snapshot. Lab has AMI launch permission,
     and the current share has no KMS key dependency.
@@ -482,9 +509,11 @@
     **cannot** be shared). Introducing that CMK is **deferred** — out of scope here, and not
     added unless/until boot encryption is adopted.
 - **Consequences:** `packer build` in Security now needs `PKR_VAR_lab_account_id` set (and
-  `packer validate` needs any 12-digit value). The first cross-account build is the real
-  test of the two new IAM actions; if it surfaces one more required describe permission
-  (e.g. `ec2:DescribeImageAttribute`), add **only** that one, per the D-013 rule. Evidence:
+  `packer validate` needs any 12-digit value). The Security build has since used the two
+  share actions. The bake is operator-reported. AWS reads on November 22, 2026 verified
+  the Lab launch permission and the snapshot share. No additional IAM action was recorded
+  as needed. If a future change produces an `AccessDenied`, add **only** the denied action,
+  per the D-013 rule. Evidence:
   [packer/wazuh-ami.pkr.hcl](../packer/wazuh-ami.pkr.hcl),
   [packer/ami-sharing.pkr.hcl](../packer/ami-sharing.pkr.hcl),
   [terraform/packer-build/packer-execution-role.tf](../terraform/packer-build/packer-execution-role.tf).
@@ -558,8 +587,8 @@
     ARNs), `wazuh_artifact_bucket_name` (string — the Security bucket name). Each is sourced
     from the corresponding `terraform/wazuh-artifacts/` output; **none is discovered via
     `data.aws_caller_identity`**, which would resolve to Lab's own account, not Security's.
-  - [roles.tf](../terraform/wazuh-project/roles.tf)'s ECR-pull and S3-read identity policies
-    now reference these variables (`values(var.wazuh_ecr_repository_arns)`,
+  - The former runtime `roles.tf` scoped its ECR-pull and S3-read identity policies
+    using these variables (`values(var.wazuh_ecr_repository_arns)`,
     `arn:aws:s3:::${var.wazuh_artifact_bucket_name}`) instead of local resource references.
     `ecr:GetAuthorizationToken` uses `Resource = "*"` because that action has no
     repository-level resource type. The image-pull actions are independently scoped to the
@@ -587,7 +616,9 @@
 - **Consequences (as later amended by D-018):** `terraform/wazuh-project/` requires
   `wazuh_ecr_registry` and `wazuh_artifact_bucket_name` (no longer
   `wazuh_ecr_repository_arns` — that scoping moved to the identity root) on every apply.
-  **Implemented in code only.** Evidence:
+  **Applied and validated.** The Lab runtime consumed these inputs in the December 3, 2026
+  deploy, validation, and teardown (see
+  [CURRENT_STATE.md](CURRENT_STATE.md#december-3-lab-runtime-deployment)). Evidence:
   [terraform/wazuh-project/variables.tf](../terraform/wazuh-project/variables.tf),
   [terraform/wazuh-project/outputs.tf](../terraform/wazuh-project/outputs.tf),
   [terraform/wazuh-artifacts/variables.tf](../terraform/wazuh-artifacts/variables.tf),
@@ -668,8 +699,11 @@
 - **Consequences:** one more persistent root to track (justified per D-008/D-012/D-016 by a
   materially different lifecycle — identity outlives the disposable runtime). RUNBOOK.md's
   migration section is rewritten to the 3-step order above; no step re-applies a root it
-  already applied. **Implemented in code only — no root has been applied under this
-  decision.** Evidence: [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identity/),
+  already applied. **Applied and validated.** Applies under this decision:
+  `terraform/wazuh-runtime-identity/` in Lab and `terraform/wazuh-artifacts/` in Security
+  (both on November 22, 2026), then the runtime in Lab (deployed, validated, and torn down
+  on December 3, 2026). See the deployment evidence below and
+  [CURRENT_STATE.md](CURRENT_STATE.md#december-3-lab-runtime-teardown-results). Evidence: [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identity/),
   [terraform/wazuh-artifacts/variables.tf](../terraform/wazuh-artifacts/variables.tf),
   [terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf),
   [terraform/wazuh-artifacts/storage.tf](../terraform/wazuh-artifacts/storage.tf),
@@ -722,3 +756,58 @@ repositories and bucket contain the verified B2/B3 artifacts.
   judgment call to revisit once real indexer storage behavior is observed.
   The December 3, 2026 runtime used these controls and passed deployment, validation,
   and runtime-only teardown. [Lab teardown evidence](CURRENT_STATE.md#december-3-lab-runtime-teardown-results)
+
+---
+
+## D-020 — Adopt the six-account CloudGuard platform
+
+- **Status:** Accepted (2026-12-06). Supersedes **D-014** as the target account model.
+- **Context:** CloudGuard now serves as an engineering portfolio and a reusable,
+  security-first AWS foundation for real workloads.
+- **Decision:** Retain Management for Organizations, billing, governance, and IAM Identity
+  Center, Security for centralized security and shared artifacts, and Lab for isolated
+  research, controlled testing, and Wazuh. Add Development for application and IaC work,
+  QA for validation and release qualification, and Production for live workloads. The
+  initial production scope is at most two low-traffic websites comparable to Chillstepdudes.
+- **Rationale:** Separate testing and releases from production and central security,
+  with distinct roles and evidence at each environment boundary.
+- **Consequences:** Existing Phase 1 placements, dependencies, and validated runbook
+  remain in effect. The three workload accounts await provisioning. The exact OU hierarchy,
+  account placement sequence, delegation, and guardrails await discovery and review.
+  [Target account model](ARCHITECTURE.md#21-six-account-model)
+
+---
+
+## D-021 — Separate persistent and temporary infrastructure
+
+- **Status:** Accepted (2026-12-06). Supersedes **D-006** as the platform-wide lifecycle.
+- **Decision:** Keep organizational governance, IAM, shared security artifacts and build
+  resources, centralized logs and retained data, required production monitoring, and
+  production workloads persistent. Recreate Wazuh runtime and Lab experiments on demand.
+  Use temporary Development and QA infrastructure where practical.
+- **Rationale:** Maintain continuous production security and operational continuity while
+  controlling the cost of test and research resources.
+- **Consequences:** Retain ownership and state boundaries and prefer on-demand services
+  where requirements permit. Lab teardown is limited to the reviewed runtime root and
+  preserves governance, production, and persistent shared services, including Lab IAM.
+  State backend and recovery are Phase 2A design work. D-012, D-016, and D-018 retain
+  the existing Phase 1 root ownership and sequencing.
+
+---
+
+## D-022 — Adopt hybrid security monitoring and investigate Security Lake
+
+- **Status:** Accepted (2026-12-06) for the hybrid direction. Data path selection is open.
+- **Decision:** Use AWS-native services for continuous production monitoring, with
+  Security Hub authoritative for AWS findings (D-003). Keep Wazuh for endpoint security,
+  detection engineering, investigation, and experimentation. Use centralized logging
+  and on-demand Athena analytics, with OCSF where appropriate. Compare Security Lake
+  with the established EventBridge → Firehose → S3 → SQS → Wazuh design before selecting
+  the integration path.
+- **Rationale:** Preserve native finding authority and continuous monitoring while
+  retaining a private, on-demand analyst platform and evaluating the cost and fit of
+  managed normalization and delivery.
+- **Consequences:** Security Lake remains a feasibility candidate. A separate OpenSearch
+  deployment needs a concrete requirement. Production remediation must be explicitly
+  authorized, narrowly scoped, auditable, and validated in Lab or QA. D-004 continues
+  to govern selective response. [Security data and response paths](ARCHITECTURE.md#24-planned-security-data-and-response-paths)

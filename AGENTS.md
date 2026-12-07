@@ -1,7 +1,7 @@
 # AGENTS.md — Start Here
 
-Onboarding and working agreement for anyone making changes in **CloudGuard**
-(`cloud-secops-lab`), a reusable AWS cloud security operations lab. It applies equally to
+Onboarding and working agreement for anyone making changes in **CloudGuard — Secure Cloud Platform Engineering**
+(`cloud-secops-lab`), a reusable, security-first, multi-account AWS platform. It applies equally to
 human contributors and to any automated tooling used against this repository.
 
 **The repository is the source of project context.** Everything needed to understand the
@@ -20,7 +20,7 @@ Read these before making any change:
 4. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — current vs. target architecture + diagrams
 5. [docs/ROADMAP.md](docs/ROADMAP.md) — phased plan and status labels
 6. [docs/DECISIONS.md](docs/DECISIONS.md) — accepted architectural decisions
-7. [docs/RUNBOOK.md](docs/RUNBOOK.md) — deploy/validate/destroy steps (many marked *Not yet operational*)
+7. [docs/RUNBOOK.md](docs/RUNBOOK.md) — validated Phase 1 procedures and Phase 2A discovery scope
 
 Then inspect the live repository:
 
@@ -59,17 +59,24 @@ truth for what exists.
 - **Preserve existing unrelated working-tree changes.** If `git status` shows edits you did
   not make, do not discard, revert, or overwrite them. If they conflict with your task, stop
   and ask.
-- **Stay in phase.** Work only on the current phase's next task
-  ([CURRENT_STATE.md](docs/CURRENT_STATE.md)) unless explicitly told otherwise. Do not start
-  Phase 2+ (CloudTrail, GuardDuty, Security Hub, Config, EventBridge, Firehose, SQS, Step
-  Functions, Lambda, SNS, Wazuh agents, lab workloads) while Phase 1 is incomplete.
+- **Stay in phase.** Work only on the current phase's next task in
+  [CURRENT_STATE.md](docs/CURRENT_STATE.md) unless explicitly told otherwise. Check
+  [ROADMAP.md](docs/ROADMAP.md) for dependencies before advancing. Agents may run AWS CLI
+  commands only when the operator explicitly authorizes Phase 2A.1 discovery, only
+  read-only commands, and only under the read-only discovery profiles
+  (`cloudguard-readonly-mgmt`, `cloudguard-readonly-security`, `cloudguard-readonly-lab`,
+  each backed by the `CloudGuardReadOnly` permission set). All other AWS
+  commands stay forbidden unless explicitly requested.
 - **Do not silently reverse an Accepted decision** in [DECISIONS.md](docs/DECISIONS.md). To
   change one, add a superseding entry and update affected docs.
 - **Distinguish implementation from planned architecture** in everything you write.
-- **Avoid unnecessary AWS cost.** No NAT Gateway; no always-on services that aren't needed;
-  destroy environments after validation.
-- **Do not make public infrastructure the default.** No ALB / public IP / public dashboard
-  for administration. SSM is the access path.
+- **Respect lifecycle and cost boundaries.** Persist governance, IAM, shared security
+  infrastructure, retained logs, production monitoring, and production workloads.
+  Use temporary resources for Lab and where practical for Development and QA. Keep
+  Lab teardown scoped to the runtime root. Favor on-demand services and preserve the
+  no-NAT design for the Phase 1 runtime.
+- **Keep administration private.** Use SSM for the Wazuh host and dashboard. Public
+  production website entry points follow the approved workload design.
 - **Avoid unnecessary abstractions.** Add a Terraform root only when there's a concrete
   reason (the four that exist — `terraform/wazuh-project/` (Lab runtime, disposable),
   `terraform/wazuh-runtime-identity/` (Lab EC2 IAM identity, persistent),
@@ -124,15 +131,15 @@ here.**
 
 | | |
 | --- | --- |
-| Project | CloudGuard / `cloud-secops-lab` — reusable AWS SecOps lab |
+| Project | CloudGuard — Secure Cloud Platform Engineering / `cloud-secops-lab` |
 | Region | `us-east-2` · runtime VPC `10.0.0.0/16` / subnet `10.0.1.0/24` · build VPC `10.10.0.0/24` |
-| Accounts | Management / Security / Lab (D-014). Each Terraform root is applied with its account's own SSO profile — no provider aliases. What is currently applied where is volatile — see [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md). |
+| Accounts | Six-account target (D-020). Existing Phase 1 Terraform roots use their owning account's SSO profile. See [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md) for deployed state. |
 | Access model | IAM Identity Center permission sets; AWS Systems Manager (Session Manager + port forwarding) for host admin; no public admin |
-| Lifecycle | deploy → test → validate → document → destroy (the **Lab** runtime root only; the Security roots are persistent) |
+| Lifecycle | Disposable Lab runtime runs deploy → test → validate → document → destroy. Persistent governance, production, and shared security resources have independent lifecycles (D-021). |
 | Terraform roots | [terraform/wazuh-project/](terraform/wazuh-project/) (disposable Wazuh runtime — **Lab**) · [terraform/wazuh-runtime-identity/](terraform/wazuh-runtime-identity/) (persistent Lab EC2 IAM identity — **Lab**, D-018) · [terraform/packer-build/](terraform/packer-build/) (persistent Packer build network — **Security**, D-012) · [terraform/wazuh-artifacts/](terraform/wazuh-artifacts/) (persistent ECR/S3 — **Security**, D-016). Apply order for the three interdependent ones: identity → artifacts → runtime (D-018, one-directional). |
 | Current phase / next task / blockers / open decisions | **See [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md)** |
 | Roadmap + status model | [docs/ROADMAP.md](docs/ROADMAP.md) |
-| Not part of the MVP at all | malware-analysis pipeline, vulnerability-management pipeline (possible future expansion — [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md)) |
+| Not part of the MVP at all | malware-analysis pipeline, vulnerability-management platform ([charter non-goals](docs/PROJECT_CHARTER.md#11-non-goals-and-deferred-scope)) |
 | Deferred for the current phase (may return later) | public Wazuh dashboard (ALB/ACM), multi-AZ/HA Wazuh — [docs/DECISIONS.md](docs/DECISIONS.md) |
 
 ---

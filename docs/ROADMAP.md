@@ -1,34 +1,24 @@
 # CloudGuard — Roadmap
 
-> **Status labels** (evidence-based — do not upgrade a status without the evidence it names):
->
-> | Label | Meaning |
-> | --- | --- |
-> | **Implemented** | Code exists and the implementation for that item is materially present in the repo. Says nothing about whether it has been run. |
-> | **Partial** | Some code/scaffolding exists but the capability is incomplete. |
-> | **Validated** | Successfully exercised end-to-end through the documented workflow ([RUNBOOK.md](RUNBOOK.md)), with the run recorded. |
-> | **Planned** | Accepted direction, not started. |
-> | **Deferred** | Intentionally excluded from the current scope. |
->
-> "Code exists but has never been deployed" is **Implemented** or **Partial**, never
-> **Validated**. Phase exit criteria require **Validated**.
-
-**Phase 1 — Private Wazuh Platform is complete.** The Packer prerequisites and
-build-path migration are complete. The Management Packer stack was retired on November 22,
-2026. The Security build and artifact stacks, Lab AMI share, and persistent Lab EC2
-identity were verified live. B2 and B3 were published and verified on November 30, 2026.
-The disposable Lab runtime was deployed, validated, and torn down on December 3, 2026.
-Post-teardown checks verified Lab and Security persistent resources and Management rollback artifacts.
+**Complete** means the phase exit criteria have recorded evidence. **Next** identifies the
+next phase, with implementation starting only when requested.
+**Planned** means approved scope with work pending. **Optional** means independent of initial
+platform completion. Item-level labels distinguish **Implemented** code, **Partial**
+capabilities, **Validated** evidence, and **Deferred** scope.
 
 | Phase | Title | Status |
 | --- | --- | --- |
-| 0 | Repository / Project Foundation | Complete (merged) |
-| 1 | Private Wazuh Platform | **Complete.** Deploy, validate, and teardown passed. Pull request review remains. |
-| 2 | AWS Security Sources | Planned |
-| 3 | AWS Findings → Wazuh Integration | Planned |
+| 0 | Repository / Project Foundation | Complete |
+| 1 | Private Wazuh Platform | Complete |
+| 2A | Multi-Account Governance & Identity Engineering | Next |
+| 2B | AWS Security Sources & Centralized Telemetry | Planned |
+| 3 | Hybrid Security Data Integration | Planned |
 | 4 | Selective Automated Response | Planned |
-| 5 | Lab Workloads / Agents | Planned |
-| 6 | End-to-End Validation / Portfolio Completion | Planned |
+| 5 | Lab & Production Workloads | Planned |
+| 6 | End-to-End Validation & Portfolio Completion | Planned |
+| 7 | Engineering Maturity | Optional |
+
+[Current handoff and exact next task](CURRENT_STATE.md#exact-next-logical-task)
 
 ---
 
@@ -37,7 +27,12 @@ Post-teardown checks verified Lab and Security persistent resources and Manageme
 Goal: the repository is self-describing — a new contributor can orient and resume work from
 version control alone.
 
-**Core deliverable — merged to `main`:**
+**Prerequisites and dependencies.** Existing repository and version control. This phase
+has no AWS provisioning dependency.
+
+**Core deliverable.** GitHub `main` (`2116363`) merged PR #1 (`41a4ac1`) on December 3,
+2026 and contains these documents. The December 6, 2026 revisions are committed on branch
+`docs/dec6-charter-alignment`.
 
 | Item | Status |
 | --- | --- |
@@ -51,15 +46,17 @@ version control alone.
 | `docs/DECISIONS.md` | Complete |
 | `docs/RUNBOOK.md` | Complete. Runtime operations and evidence are tracked in Phase 1. |
 
-Engineering-hygiene items below are **backlog**, not Phase 0 blockers — see [Backlog](#backlog).
+**Exit criteria met.** The nine documentation deliverables above are present and versioned,
+with a canonical reading order and a handoff for the next phase.
 
 ---
 
 ## Phase 1 — Private Wazuh Platform *(complete)*
 
 Goal: **the private single-node Wazuh deployment is deployable and Validated through SSM.**
-Nothing in Phase 2+ starts until this is done. Canonical blocker/gap detail:
-[CURRENT_STATE.md](CURRENT_STATE.md).
+**Prerequisites and dependencies.** Phase 0 repository foundation and authorized access
+to the existing accounts. The runtime depends on the private golden AMI, persistent Lab
+identity, and Security artifacts. [Handoff and evidence](CURRENT_STATE.md)
 
 ### Foundation (Implemented)
 
@@ -148,119 +145,166 @@ Security resources and the retained Management rollback artifacts were verified 
 
 ---
 
-## Phase 2 — AWS Security Sources
+## Phase 2A — Multi-Account Governance & Identity Engineering
 
-Goal: enable AWS-native detection and authoritative findings from code.
+**Objective.** Establish governed accounts, least-privilege access, and verifiable guardrails.
 
-| Item | Status |
+**Prerequisites and dependencies.**
+- Completed Phase 0 and Phase 1 foundation and the approved six-account direction.
+- For 2A.1: the operator-created `CloudGuardReadOnly` permission set and its three CLI
+  profiles: `cloudguard-readonly-mgmt`, `cloudguard-readonly-security`, and
+  `cloudguard-readonly-lab`. See
+  [RUNBOOK.md](RUNBOOK.md#phase-2a1--read-only-organizational-discovery).
+- Each later work item needs its own authorization. Review this order after discovery.
+
+| Work item | Deliverable |
 | --- | --- |
-| CloudTrail (org/account trail to encrypted central bucket) | Planned |
-| GuardDuty enabled | Planned |
-| Security Hub enabled (authoritative aggregator) | Planned |
-| Selected AWS Config (targeted rules only — not a conformance pack) | Planned |
-| Appropriate logging / retention / encryption | Planned |
-| Central security/logging storage layout + prefixes | Planned |
+| **2A.1 Read-only organizational discovery** | Prerequisite: the read-only permission set and profile. Deliverable: verified caller and a sanitized inventory covering accounts, root, OUs, policy types and attachments, delegated administration, trusted services, IAM Identity Center instance, permission sets and assignments, cross-account roles, state ownership, and billing baseline. Record gaps and constraints. |
+| 2A.2 Organization and OU design | Reviewed account placement, policy inheritance, owner, and staged rollout or rollback design. After review, record the OU decision as a new D-0xx entry in [DECISIONS.md](DECISIONS.md). |
+| 2A.3 IaC safety baseline | See the bullets below this table. **Gate:** 2A.3 must be complete before any new Phase 2A Terraform root is applied. |
+| 2A.4 Member-account root access management and break-glass | Centralized root access for member accounts where AWS Organizations supports it. A documented, tested break-glass path with MFA and alerting on use. |
+| 2A.5 Baseline SCP design and pilot validation | Reviewed baseline guardrails, pilot results in an isolated test scope, inheritance, exemptions or exceptions, and rollback procedure. Must be complete before 2A.6. |
+| 2A.6 Development, QA, and Production provisioning | Three member accounts with reviewed owners, created directly into their target OUs with the validated baseline guardrails already attached. |
+| 2A.7 IAM Identity Center and account access design | Workforce access matrix, scoped permission sets and assignments, recovery access, and validated account separation. |
+| 2A.8 RCP design and validation | Supported resource coverage, tested internal and external access outcomes, and rollback procedure. |
+| 2A.9 IAM permissions boundary design and validation | Boundaries for selected roles and positive and negative permission tests. |
+| 2A.10 Delegated IAM administration | Scoped role creation, policy and trust management, Access Analyzer review, and escalation-prevention evidence. |
+| 2A.11 Cross-account deployment identities | Least-privilege STS trust and environment-specific role design, with allow and deny tests. Phase 5 adds the release workflow. |
+| 2A.12 Cost controls and governance validation | Cost allocation, Budget alerts, Cost Explorer views, scoped preventive controls, and positive and negative test results. |
+| 2A.13 Documentation and phase closeout | Approved design, policy and access test records, account inventory, and runbook or handoff updates. |
 
-Non-goal for Phase 2: full compliance program; full Config coverage.
+**2A.3 IaC safety baseline deliverables.**
+- A verified off-machine backup of the existing local Terraform state.
+- State management, recovery, and migration plan: ownership, backend choice, encryption,
+  locking, scoped access, backups, a recovery drill plan, and a migration or rollback
+  sequence.
+- Baseline CI that needs no AWS credentials, running on every change:
+  - `terraform fmt -check` and `terraform validate`
+  - tflint
+  - a static IaC security scanner
+  - `packer validate`
+  - shellcheck
+  - the Python unit tests
+  - secret scanning
+- Designs for the following. The code and account-setting changes are separate authorized
+  tasks.
+  - Provider account guards (`allowed_account_ids`) and `prevent_destroy` on persistent
+    resources.
+  - Tag conditions for the Packer execution role's EC2 and image or snapshot permissions,
+    and account-level AMI and EBS snapshot block-public-access.
 
----
+**Exit criteria.**
+- Discovery inventory reviewed and the OU decision recorded.
+- 2A.3 gate: the state backup is verified, the backend and recovery plan is reviewed, and
+  baseline CI runs on the repository before any new 2A root is applied.
+- Member-account root access and break-glass procedure tested.
+- Baseline SCPs validated in a pilot before Development, QA, and Production are created
+  directly in their target OUs.
+- All six accounts and their approved placement verified.
+- A passing allow case and deny case recorded for each guardrail class and for cross-account
+  role access.
+- Existing Phase 1 cross-account access confirmed to still work.
+- Restricted delegation and recovery access demonstrated in a pilot.
+- Cost views, alert routing, and approved exceptions reviewed before closeout.
 
-## Phase 3 — AWS Findings → Wazuh Integration
+[Authorization validation matrix](ARCHITECTURE.md#23-governance-and-identity-controls)
 
-Goal: `Security Hub → EventBridge → Firehose → S3 → SQS → Wazuh`.
+## Phase 2B — AWS Security Sources & Centralized Telemetry
 
-| Item | Status |
-| --- | --- |
-| EventBridge rule on Security Hub findings | Planned |
-| Firehose delivery stream | Planned |
-| S3 findings bucket (encrypted, lifecycle) | Planned |
-| SQS queue (+ DLQ) | Planned |
-| Wazuh-side ingestion of the queued findings | Planned |
-| Validation: a real finding appears in Wazuh for analyst investigation | Planned |
+**Objective.** Establish continuous AWS-native telemetry, authoritative findings, and persistent
+log ownership. **Prerequisites and dependencies.** Phase 2A account and access baseline.
+Approve enrollment, regional scope, delegated administration, retention, and cost envelope.
 
-Constraint: Wazuh presents findings for analysts; Security Hub stays authoritative
-([DECISIONS.md](DECISIONS.md) D-003).
+**Deliverables.** CloudTrail delivery to encrypted centralized S3, GuardDuty findings
+in Security Hub, selected Config recording/rules and CloudWatch signals, restrictive log
+access, and S3 lifecycle policies. Define WAF and CloudFront log intake for validation
+with Phase 5 websites. Establish collection volume and cost monitoring.
 
----
+**Exit criteria.** For the approved accounts and regions, trace a test API event to its
+central log and a test GuardDuty finding to Security Hub. Verify selected Config and
+CloudWatch signals, encrypted storage and retention, and one successful authorized log
+read and one denied unapproved read. Record a measured ingestion baseline.
+
+## Phase 3 — Hybrid Security Data Integration
+
+**Objective.** Support on-demand investigation across AWS-native telemetry and Wazuh.
+**Prerequisites and dependencies.** Phase 2B sources, authorized representative samples,
+and the validated Phase 1 Lab runtime. Restore the runtime only for authorized tests.
+
+**Deliverables.** Review the existing EventBridge → Firehose → S3 → SQS → Wazuh design
+against Security Lake, including OCSF mapping, source coverage, latency, subscriber and
+Wazuh compatibility, replay, and cost. Record the selected approach in a decision.
+Implement the approved delivery path and scoped Athena workgroup access.
+
+**Exit criteria.** Trace at least one representative AWS finding from Security Hub to
+the approved analyst workflow, run an Athena investigation query with bounded scan cost,
+and prove recovery or replay after a controlled delivery interruption. Record schema,
+latency, cost and recovery measurements. Verify Security Hub remains authoritative.
 
 ## Phase 4 — Selective Automated Response
 
-Goal: `Security Hub/EventBridge → qualification/filter → Step Functions → controlled response`.
+**Objective.** Respond to a small set of qualified findings with traceable action.
+**Prerequisites and dependencies.** Phases 2B and 3 findings and integration validation.
+Review action permissions, authorization, evidence, and recovery before use.
 
-| Item | Status |
-| --- | --- |
-| EventBridge rule(s) for response triggers | Planned |
-| Finding qualification / filter (small set of actionable types) | Planned |
-| Step Functions workflow | Planned |
-| Lambda remediation action(s) | Planned |
-| SNS notification / approval path | Planned |
-| Audit trail of automated actions | Planned |
-| Validation: qualified finding remediated; non-qualified finding takes no automated action | Planned |
+**Deliverables.** EventBridge rule that filters for qualified findings before Step Functions,
+a workflow that checks authorization, scoped Lambda actions, SNS notifications, and audit records. Validate in Lab
+or QA before any production use. Production remediation requires explicit authorization.
 
-Constraint: response is selective, never universal ([DECISIONS.md](DECISIONS.md) D-004).
+**Exit criteria.** Record one qualified action and one unmatched or unauthorized event
+that takes no action. Verify the authorized action targets only the intended resource.
+Test retry or duplicate handling and demonstrate recovery, notification, and audit
+correlation from finding through outcome.
 
----
+## Phase 5 — Lab & Production Workloads
 
-## Phase 5 — Lab Workloads / Agents
+**Objective.** Exercise the security platform with isolated Lab workloads and deliver the
+initial low-traffic websites. **Prerequisites and dependencies.** Phase 2A access, Phase 2B
+continuous telemetry, and Phase 3–4 analyst and response controls. Approve the workload
+architecture and release gates before deployment.
 
-Goal: a disposable lab account (or, interim, lab resources) that generates telemetry.
+**Deliverables.** Temporary Linux and Windows Lab hosts with Wazuh agents and controlled
+signals. IaC and GitHub Actions pipelines using AWS OIDC and environment-specific
+roles. Development → QA → Production releases with automated tests, security checks,
+rollback, and up to two low-traffic websites comparable to Chillstepdudes. Collect AWS
+WAF and CloudFront logs for production websites.
 
-| Item | Status |
-| --- | --- |
-| Windows test host | Planned |
-| Linux test host | Planned |
-| Wazuh agents enrolled to the manager | Planned |
-| Test scenarios that generate endpoint telemetry and AWS findings | Planned |
+**Exit criteria.** Verify endpoint telemetry from both Lab hosts. Promote a reviewed
+release through all three environments, prove a failed security check blocks promotion,
+and demonstrate rollback and central edge log delivery. Verify independent Lab cleanup.
 
----
+## Phase 6 — End-to-End Validation & Portfolio Completion
 
-## Phase 6 — End-to-End Validation / Portfolio Completion
+**Objective.** Prove the integrated platform and capture reproducible portfolio evidence.
+**Prerequisites and dependencies.** Phase 5 workloads and Phase 2A–4 controls and
+validation records. Agree on the evidence and recovery scenarios to exercise.
 
-Goal: prove the whole thing and capture portfolio evidence.
+**Deliverables.** A versioned evidence record covering governance, deployment, telemetry,
+investigation, response, recovery, spend, and cleanup. Publish the final architecture
+and handoff within the repository.
 
-| Item | Status |
-| --- | --- |
-| Detection scenarios (documented + evidenced) | Planned |
-| Investigation scenarios (CloudTrail + Wazuh) | Planned |
-| Automated-response scenarios (selective) | Planned |
-| Cost validation against the cost philosophy | Planned |
-| Screenshots / evidence artifacts | Planned |
-| Final architecture + portfolio documentation | Planned |
+**Exit criteria.** Reproduce and document one governance allow/deny pair, an end-to-end
+detection and investigation, qualified and no-action response outcomes, a release
+rollback, and Lab teardown with persistent resources intact. Compare measured costs and
+telemetry volumes with the provisional estimates and record resulting decisions.
 
----
+## Phase 7 — Engineering Maturity
 
-## Backlog
+**Objective.** Improve reliability, maintainability, and cost efficiency where measured
+results justify the work. **Prerequisites and dependencies.** Phase 6 evidence and a
+reviewed improvement goal and cost.
 
-Engineering-hygiene work that is **not** a phase blocker. Pick up opportunistically; does not
-gate Phase 0 completion or Phase 1 exit.
+**Deliverables.** Expansions beyond the 2A baseline only:
+- policy as code
+- drift detection
+- recurring recovery drills
+- deeper CI/CD pipelines
+- artifact versioning or pruning after a retention decision
+- improvements driven by operational evidence
 
-| Item | Notes |
-| --- | --- |
-| CI checks (`terraform fmt -check`, `validate`, `tflint`) | Low cost, high value; add when convenient — now **three** roots to cover |
-| Contributor guide / PR checklist | Optional |
-| Remote Terraform state backend + locking | Local state today; three roots and multiple accounts make this more attractive — revisit when the migration is done |
-| S3 artifact bucket: versioning | The TLS-deny policy is now in `terraform/wazuh-artifacts/` (D-010); object versioning is still optional hardening |
+Baseline CI checks and state backup, backend, and recovery are Phase 2A.3 work, not part of
+this optional phase. Public Wazuh, Wazuh HA, and full malware or vulnerability-management
+pipelines remain deferred.
 
----
-
-## Deferred (not scheduled in any phase)
-
-| Item | Reason |
-| --- | --- |
-| Public Wazuh dashboard (ALB + ACM + public DNS) | Not needed; SSM port forwarding suffices; avoids public exposure and recurring cost ([DECISIONS.md](DECISIONS.md) D-005) |
-| Malware-analysis pipeline | Out of MVP scope ([PROJECT_CHARTER.md](PROJECT_CHARTER.md)); possible future expansion |
-| Vulnerability-management pipeline | Out of MVP scope; possible future expansion |
-| Multi-AZ / HA / multi-node Wazuh | Unnecessary complexity/cost for a temporary lab |
-
-## Open (decision required, not yet Deferred or Planned)
-
-| Item | Tracked in |
-| --- | --- |
-| Remote Terraform state backend (now 4 roots, 2 accounts) | [CURRENT_STATE.md](CURRENT_STATE.md) Open decision #2 |
-| Artifact/image retention between lab sessions | [CURRENT_STATE.md](CURRENT_STATE.md) Open decision #3 |
-
-**Resolved since the last revision:** multi-account transition → D-014 (was D-007);
-separate artifact root/state → D-016; artifact-bucket encryption → D-010 (SSE-S3 + TLS,
-CMK deferred); Wazuh version pin → 4.14.7 (D-009); circular Terraform dependency between
-`wazuh-artifacts` and `wazuh-project` → D-018 (new persistent identity root, one-directional
-apply order); EC2 hardening (SG, root volume, IMDSv2, outputs) → D-019.
+**Exit criteria.** For each selected improvement, record baseline and target, verify
+the new behavior against that target, and update the operating instructions and evidence.
