@@ -14,8 +14,8 @@
 | Item | Where | State |
 | --- | --- | --- |
 | Per-account state backend decision | [D-026](../DECISIONS.md#d-026--per-account-terraform-state-backends) | Accepted |
-| Bootstrap root | [terraform/bootstrap/state-backend/](../../terraform/bootstrap/state-backend/README.md) | Written, CI-validated, **not applied** |
-| Baseline CI | [.github/workflows/ci.yml](../../.github/workflows/ci.yml) | Written. First run happens on the pull request. |
+| Bootstrap root | [terraform/bootstrap/state-backend/](../../terraform/bootstrap/state-backend/README.md) | Applied in Security, Lab, and Management on 2026-12-07 ([record](../CURRENT_STATE.md#d-026-state-backends-bootstrapped-2026-12-07)) |
+| Baseline CI | [.github/workflows/ci.yml](../../.github/workflows/ci.yml) | All eight jobs green on `main` and required by the "Protect Main" ruleset |
 | Account-ID guard | [scripts/check_account_ids.sh](../../scripts/check_account_ids.sh) | Written, passes locally |
 | Checkov triage | [checkov-baseline.md](checkov-baseline.md) | 22 findings triaged. CI uses `--soft-fail`. |
 | Provider account guards, `prevent_destroy`, Packer tag conditions, account settings | This document | Designed, **not applied** |

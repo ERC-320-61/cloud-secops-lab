@@ -9,10 +9,12 @@ products. The repository remains `cloud-secops-lab`.
 (2A.1) ran on December 7, 2026. The OU structure, root-access posture, and a minimal
 organization CloudTrail trail are now decided (2A.2:
 [D-023–D-025](docs/DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)).
-**2A.3, the IaC safety baseline, is in review.** It covers per-account state backends
-([D-026](docs/DECISIONS.md#d-026--per-account-terraform-state-backends)), a bootstrap root that
-isn't applied yet, baseline CI, and the [guard and account-settings design](docs/designs/2A3-iac-safety-baseline.md).
-It gates any new Phase 2A Terraform root.
+**The 2A.3 IaC safety baseline gate is met.** Per-account S3 state backends
+([D-026](docs/DECISIONS.md#d-026--per-account-terraform-state-backends)) are live in Security,
+Lab, and Management, and baseline CI is required on `main`. The
+[guard and account-settings design](docs/designs/2A3-iac-safety-baseline.md) and the Phase 1
+state migration remain as separately authorized follow-ups. **2A.4, the minimal organization
+trail, is next.**
 The December 3, 2026 Lab run proved private Wazuh deployment, first boot, Dashboard sign-in
 through SSM, authenticated Manager API connectivity, and runtime-only teardown. All 13
 runtime resources were removed and the persistent resources were reverified.
@@ -88,7 +90,7 @@ terraform/wazuh-artifacts/    Terraform root - persistent ECR + S3 artifact laye
 terraform/wazuh-project/      Terraform root - disposable Wazuh runtime — LAB account (D-006/D-014/D-017/D-019)   validated and torn down
   providers.tf variables.tf networking.tf endpoints.tf security.tf ec2.tf outputs.tf  apply LAST; owns no IAM/ECR/S3
   scripts/install-wazuh.sh.tftpl    EC2 user-data template — ECR registry passed in explicitly (D-017)
-terraform/bootstrap/state-backend/  Terraform root - per-account S3 state bucket (D-026), applied once per account   NOT APPLIED
+terraform/bootstrap/state-backend/  Terraform root - per-account S3 state bucket (D-026), applied once per account   APPLIED (Security, Lab, Management)
 ```
 
 No longer present: `terraform/wazuh-project/roles.tf` — moved to
