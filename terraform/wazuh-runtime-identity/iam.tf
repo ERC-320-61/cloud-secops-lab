@@ -84,11 +84,9 @@ resource "aws_iam_role_policy_attachment" "wazuh_ssm" {
 ############################################################
 # Cross-account ECR pull — scoped to exactly the 3 Security-owned repos
 #
-# ecr:GetAuthorizationToken has no resource-level scoping and is always
-# account-local (it authenticates against Lab's own ECR endpoint even though
-# the resulting token is then used against Security's repositories, once
-# terraform/wazuh-artifacts/'s repository policy allows it) — an AWS API
-# constraint, not a broadening.
+# ecr:GetAuthorizationToken does not support resource-level permissions,
+# so AWS requires Resource = "*". Repository access itself remains scoped
+# separately to the three Security-owned Wazuh repositories below.
 ############################################################
 
 resource "aws_iam_role_policy" "wazuh_ecr_pull" {
