@@ -2,6 +2,7 @@
 
 **Complete** means the phase exit criteria have recorded evidence. **Next** identifies the
 next phase, with implementation starting only when requested.
+**In progress** means some of the phase's work items are complete.
 **Planned** means approved scope with work pending. **Optional** means independent of initial
 platform completion. Item-level labels distinguish **Implemented** code, **Partial**
 capabilities, **Validated** evidence, and **Deferred** scope.
@@ -10,7 +11,7 @@ capabilities, **Validated** evidence, and **Deferred** scope.
 | --- | --- | --- |
 | 0 | Repository / Project Foundation | Complete |
 | 1 | Private Wazuh Platform | Complete |
-| 2A | Multi-Account Governance & Identity Engineering | Next |
+| 2A | Multi-Account Governance & Identity Engineering | In progress (2A.1–2A.2 complete; 2A.3 next) |
 | 2B | AWS Security Sources & Centralized Telemetry | Planned |
 | 3 | Hybrid Security Data Integration | Planned |
 | 4 | Selective Automated Response | Planned |
@@ -151,27 +152,29 @@ Security resources and the retained Management rollback artifacts were verified 
 
 **Prerequisites and dependencies.**
 - Completed Phase 0 and Phase 1 foundation and the approved six-account direction.
-- For 2A.1: the operator-created `CloudGuardReadOnly` permission set and its three CLI
-  profiles: `cloudguard-readonly-mgmt`, `cloudguard-readonly-security`, and
-  `cloudguard-readonly-lab`. See
-  [RUNBOOK.md](RUNBOOK.md#phase-2a1--read-only-organizational-discovery).
-- Each later work item needs its own authorization. Review this order after discovery.
+- 2A.1 and 2A.2 are complete. The order below follows
+  [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement),
+  [D-024](DECISIONS.md#d-024--centralized-root-access-and-iam-delegated-administration), and
+  [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a).
+- Each remaining work item needs its own authorization.
 
 | Work item | Deliverable |
 | --- | --- |
-| **2A.1 Read-only organizational discovery** | Prerequisite: the read-only permission set and profile. Deliverable: verified caller and a sanitized inventory covering accounts, root, OUs, policy types and attachments, delegated administration, trusted services, IAM Identity Center instance, permission sets and assignments, cross-account roles, state ownership, and billing baseline. Record gaps and constraints. |
-| 2A.2 Organization and OU design | Reviewed account placement, policy inheritance, owner, and staged rollout or rollback design. After review, record the OU decision as a new D-0xx entry in [DECISIONS.md](DECISIONS.md). |
+| **2A.1 Read-only organizational discovery — Complete** | Verified caller and a sanitized inventory of accounts, root, OUs, policy types and attachments, delegated administration, trusted services, IAM Identity Center, cross-account roles, and gaps. Ran 2026-12-07 under `CloudGuardReadOnly`. [Summary](CURRENT_STATE.md#phase-2a1-read-only-discovery-december-7) |
+| **2A.2 OU design and decisions — Complete** | OU structure, SCP inheritance, pilot target, and workload placement (D-023). Centralized root access and IAM delegation (D-024). Minimal organization trail (D-025). |
 | 2A.3 IaC safety baseline | See the bullets below this table. **Gate:** 2A.3 must be complete before any new Phase 2A Terraform root is applied. |
-| 2A.4 Member-account root access management and break-glass | Centralized root access for member accounts where AWS Organizations supports it. A documented, tested break-glass path with MFA and alerting on use. |
-| 2A.5 Baseline SCP design and pilot validation | Reviewed baseline guardrails, pilot results in an isolated test scope, inheritance, exemptions or exceptions, and rollback procedure. Must be complete before 2A.6. |
-| 2A.6 Development, QA, and Production provisioning | Three member accounts with reviewed owners, created directly into their target OUs with the validated baseline guardrails already attached. |
-| 2A.7 IAM Identity Center and account access design | Workforce access matrix, scoped permission sets and assignments, recovery access, and validated account separation. |
-| 2A.8 RCP design and validation | Supported resource coverage, tested internal and external access outcomes, and rollback procedure. |
-| 2A.9 IAM permissions boundary design and validation | Boundaries for selected roles and positive and negative permission tests. |
-| 2A.10 Delegated IAM administration | Scoped role creation, policy and trust management, Access Analyzer review, and escalation-prevention evidence. |
-| 2A.11 Cross-account deployment identities | Least-privilege STS trust and environment-specific role design, with allow and deny tests. Phase 5 adds the release workflow. |
-| 2A.12 Cost controls and governance validation | Cost allocation, Budget alerts, Cost Explorer views, scoped preventive controls, and positive and negative test results. |
-| 2A.13 Documentation and phase closeout | Approved design, policy and access test records, account inventory, and runbook or handoff updates. |
+| 2A.4 Minimal organization trail (D-025) | The organization trail and its Security log bucket. This is the first Terraform root on the new state backend. Verify it's recording before 2A.5, then retire the stopped `app-logging` trail after inventorying its bucket, key, and log group. |
+| 2A.5 Organization structure (D-023) | Create the Security, Sandbox, Workloads, NonProduction, and Production OUs. Move Security and Lab. Enable the SCP policy type, keeping `FullAWSAccess` attached. Record the rollback procedure. |
+| 2A.6 Root access verification and break-glass (D-024) | Confirm the member-account root credential state. Decide the `OrganizationAccountAccessRole` posture. Delete the Management IAM user's inactive access key and set an account password policy. Test break-glass through the Management root user. |
+| 2A.7 Baseline SCP pilot | Reviewed deny-style baseline guardrails, piloted on the Sandbox OU (Lab). Record inheritance, exceptions, allow and deny results, and the rollback procedure. Must be complete before 2A.8. |
+| 2A.8 Development, QA, and Production provisioning | Three member accounts with reviewed owners, created directly into their target OUs with the validated baseline guardrails already attached, and the 2A.6 `OrganizationAccountAccessRole` posture applied. |
+| 2A.9 IAM Identity Center and account access design | Workforce access matrix, scoped permission sets and assignments, recovery access, and validated account separation. Decide whether permission sets need permissions boundaries. |
+| 2A.10 RCP design and validation | Supported resource coverage, tested internal and external access outcomes, and rollback procedure. |
+| 2A.11 IAM permissions boundaries | Boundaries for selected roles and positive and negative permission tests. |
+| 2A.12 Delegated IAM administration | Scoped role creation, policy and trust management, Access Analyzer review, and escalation-prevention evidence. Starts from the existing IAM delegation to Security (D-024). |
+| 2A.13 Cross-account deployment identities | Least-privilege STS trust and environment-specific role design, with allow and deny tests. Phase 5 adds the release workflow. |
+| 2A.14 Cost controls | Cost allocation, Budget alerts, Cost Explorer views, scoped preventive controls, and positive and negative test results. The operator reads the billing baseline in the Billing console, because `CloudGuardReadOnly` can't read Cost Explorer. |
+| 2A.15 Closeout | Approved design, policy and access test records, account inventory, and runbook or handoff updates. |
 
 **2A.3 IaC safety baseline deliverables.**
 - A verified off-machine backup of the existing local Terraform state.
@@ -190,17 +193,34 @@ Security resources and the retained Management rollback artifacts were verified 
   tasks.
   - Provider account guards (`allowed_account_ids`) and `prevent_destroy` on persistent
     resources.
-  - Tag conditions for the Packer execution role's EC2 and image or snapshot permissions,
-    and account-level AMI and EBS snapshot block-public-access.
+  - Tag conditions for the Packer execution role's EC2 and image or snapshot permissions.
+  - Account settings:
+    - Snapshot block-public-access set to `block-all-sharing` in all accounts. It blocks
+      only public sharing, so the explicit Lab share keeps working.
+    - The account-level S3 public access block. In Management, only after confirming no
+      bucket is publicly served. The
+      [2026-12-07 inventory](CURRENT_STATE.md#management-workload-inventory-2026-12-07)
+      found none. Recheck immediately before applying.
+    - EBS default encryption in Lab, Development, QA, and Production, but **not** in
+      Security until a customer-managed KMS key design exists
+      ([D-015](DECISIONS.md#d-015--golden-ami-owned-by-security-shared-to-lab-by-launch-permission)).
+    - Image block-public-access is already `block-new-sharing` in all three existing
+      accounts. Keep it, and apply it to new accounts.
 
 **Exit criteria.**
-- Discovery inventory reviewed and the OU decision recorded.
+- Discovery inventory reviewed and the OU, root-access, and trail decisions recorded
+  (D-023–D-025).
 - 2A.3 gate: the state backup is verified, the backend and recovery plan is reviewed, and
   baseline CI runs on the repository before any new 2A root is applied.
-- Member-account root access and break-glass procedure tested.
-- Baseline SCPs validated in a pilot before Development, QA, and Production are created
-  directly in their target OUs.
-- All six accounts and their approved placement verified.
+- Organization trail recording before the first OU or policy-type change.
+- OUs created, Security and Lab placed, and the SCP policy type enabled with
+  `FullAWSAccess` retained.
+- Member-account root credential state verified, the `OrganizationAccountAccessRole`
+  posture decided, and the break-glass procedure tested.
+- Baseline SCPs validated in the Sandbox OU pilot before Development, QA, and Production
+  are created directly in their target OUs.
+- All six accounts and their approved placement verified. The Management-hosted workload
+  is recorded as an exception until its Phase 5 migration.
 - A passing allow case and deny case recorded for each guardrail class and for cross-account
   role access.
 - Existing Phase 1 cross-account access confirmed to still work.
@@ -266,12 +286,15 @@ architecture and release gates before deployment.
 **Deliverables.** Temporary Linux and Windows Lab hosts with Wazuh agents and controlled
 signals. IaC and GitHub Actions pipelines using AWS OIDC and environment-specific
 roles. Development → QA → Production releases with automated tests, security checks,
-rollback, and up to two low-traffic websites comparable to Chillstepdudes. Collect AWS
-WAF and CloudFront logs for production websites.
+rollback, and up to two low-traffic websites comparable to Chillstepdudes. Migrate the
+Chillstepdudes website from the Management account to Production and SprintOps to
+Development (D-023). Then retire the Management-hosted workload exception and the
+Management IAM user (D-024). Collect AWS WAF and CloudFront logs for production websites.
 
 **Exit criteria.** Verify endpoint telemetry from both Lab hosts. Promote a reviewed
 release through all three environments, prove a failed security check blocks promotion,
-and demonstrate rollback and central edge log delivery. Verify independent Lab cleanup.
+and demonstrate rollback and central edge log delivery. Verify that no workload remains in
+the Management account. Verify independent Lab cleanup.
 
 ## Phase 6 — End-to-End Validation & Portfolio Completion
 

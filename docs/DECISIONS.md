@@ -517,6 +517,10 @@
   [packer/wazuh-ami.pkr.hcl](../packer/wazuh-ami.pkr.hcl),
   [packer/ami-sharing.pkr.hcl](../packer/ami-sharing.pkr.hcl),
   [terraform/packer-build/packer-execution-role.tf](../terraform/packer-build/packer-execution-role.tf).
+  **Added 2026-12-07:** Don't enable account-level EBS default encryption in Security until
+  a customer-managed KMS key design exists. Default encryption uses the AWS-managed EBS key,
+  and snapshots encrypted with that key can't be shared to Lab, so it would break the AMI
+  share. Default encryption in Lab is compatible.
 
 ---
 
@@ -774,7 +778,9 @@ repositories and bucket contain the verified B2/B3 artifacts.
 - **Consequences:** Existing Phase 1 placements, dependencies, and validated runbook
   remain in effect. The three workload accounts await provisioning. The exact OU hierarchy,
   account placement sequence, delegation, and guardrails await discovery and review.
-  [Target account model](ARCHITECTURE.md#21-six-account-model)
+  [Target account model](ARCHITECTURE.md#21-six-account-model). The OU structure and
+  account placement are now decided in
+  [D-023](#d-023--organization-ou-structure-and-workload-placement).
 
 ---
 
@@ -811,3 +817,117 @@ repositories and bucket contain the verified B2/B3 artifacts.
   deployment needs a concrete requirement. Production remediation must be explicitly
   authorized, narrowly scoped, auditable, and validated in Lab or QA. D-004 continues
   to govern selective response. [Security data and response paths](ARCHITECTURE.md#24-planned-security-data-and-response-paths)
+
+---
+
+## D-023 — Organization OU structure and workload placement
+
+- **Status:** Accepted (2026-12-07). Phase 2A.2 decision. It builds on D-020 and the
+  [2A.1 discovery](CURRENT_STATE.md#phase-2a1-read-only-discovery-december-7).
+- **Context:** Discovery found no OUs and no enabled policy types. Management, Security, and
+  Lab sit directly under the root. The Management account also hosts live workloads.
+- **Decision:**
+  - **OU tree.** Adopt the charter's candidate hierarchy exactly:
+    - Security OU: the Security account
+    - Sandbox OU: the Lab account
+    - Workloads OU, containing:
+      - NonProduction OU: the Development and QA accounts
+      - Production OU: the Production account
+
+    The Management account stays at the root. No other OUs for now.
+  - **SCP inheritance.** Enabling the SCP policy type attaches AWS's `FullAWSAccess` at the
+    root and on every OU and account. That attachment stays in place. Baseline guardrails
+    are added as additional deny-style SCPs.
+  - **SCP pilot target.** The Sandbox OU (Lab). No extra test account is created for the
+    pilot.
+  - **Workload placement.**
+    - The Chillstepdudes website, currently live in the Management account, moves to
+      Production.
+    - SprintOps moves to Development.
+    - Until each migration is complete, the Management-hosted workload is a recorded
+      exception.
+    - No new workloads go in Management.
+  - **Account naming.** Renaming the Management account (currently "root-techie") to a
+    logical name is optional and cosmetic.
+- **Rationale:**
+  - The candidate tree separates security, research, and the release path.
+  - Keeping `FullAWSAccess` and adding deny-only SCPs makes each guardrail additive and
+    reversible.
+  - Lab is already isolated and disposable, which makes it the safest pilot scope.
+  - SCPs and RCPs never constrain the management account, so workloads there sit outside
+    every guardrail.
+- **Consequences:**
+  - OU creation, the moves of Security and Lab, and SCP enablement happen in 2A.5, after
+    the 2A.4 organization trail is recording.
+  - The SCP pilot is 2A.7. Development, QA, and Production are created directly into
+    their OUs in 2A.8.
+  - The workload migrations are Phase 5 work.
+  - [OU hierarchy](ARCHITECTURE.md#22-ou-hierarchy-d-023) ·
+    [Roadmap](ROADMAP.md#phase-2a--multi-account-governance--identity-engineering)
+
+---
+
+## D-024 — Centralized root access and IAM delegated administration
+
+- **Status:** Accepted (2026-12-07). This records and keeps an operator change made on
+  2026-11-22.
+- **Context:** On 2026-11-22 the operator made three changes, which discovery found
+  undocumented:
+  - enabled IAM trusted access in AWS Organizations
+  - enabled the IAM organization features `RootCredentialsManagement` and `RootSessions`
+  - registered the Security account as delegated administrator for `iam.amazonaws.com`
+- **Decision:**
+  - **Keep the configuration.** As a consequence, `AdministratorAccess` in Security can
+    perform privileged root tasks (`sts:AssumeRoot`) on member accounts, including the
+    future Production account. Mitigations:
+    - Security `AdministratorAccess` stays assigned to a single group.
+    - `sts:AssumeRoot` activity is captured by the D-025 organization trail.
+  - **Final break-glass.** The Management root user, which has MFA enabled.
+  - **The Management IAM user.** It has MFA enabled and one inactive access key.
+    - It remains only until both Management-hosted workloads (D-023) have migrated.
+    - It is then retired in favor of IAM Identity Center.
+    - Its inactive access key is deleted, and an account password policy is set, in 2A.6.
+  - **`OrganizationAccountAccessRole`.** It currently trusts the Management account with no
+    condition. 2A.6 decides its posture (keep it with conditions, or remove it) before new
+    accounts are provisioned in 2A.8.
+- **Rationale:** Centralized root access removes the need for standing member-account root
+  credentials. Delegating it to Security keeps routine privileged tasks out of Management.
+  The added risk is accepted with group-scoped assignment and trail evidence.
+- **Consequences:**
+  - 2A.6 verifies member root credential state and tests break-glass rather than enabling
+    root access.
+  - 2A.12 (delegated IAM administration) starts from the existing delegation to Security.
+  - Any change to who holds Security `AdministratorAccess` is a reviewed change.
+
+---
+
+## D-025 — Minimal organization CloudTrail trail in Phase 2A
+
+- **Status:** Accepted (2026-12-07). Partially pulls Phase 2B forward.
+- **Context:** Discovery found no CloudTrail trail logging in any account. The only trail,
+  `app-logging` in Management, is stopped. Without a trail, every organization-wide change
+  in 2A would leave only 90-day Event History as evidence.
+- **Decision:**
+  - **Trail.** Create one organization trail from Management:
+    - management events (read and write) in all regions
+    - no data events, no CloudTrail Insights, and no CloudWatch Logs delivery
+    - log file validation on
+  - **Destination.** A dedicated log bucket in Security:
+    - block public access, versioning, and SSE-S3. A KMS key is a later 2B decision.
+    - The bucket policy allows only the CloudTrail service, for this trail
+      (`aws:SourceArn`).
+  - **Lifecycle.** Expire objects after 365 days.
+  - **Old trail.** Remove the stopped Management trail `app-logging` (`us-west-2`) after
+    the new trail is verified. First inventory its S3 bucket, KMS key, and CloudWatch log
+    group for retention and cost.
+  - **Phase 2B ownership.** Phase 2B still owns GuardDuty, Security Hub, Config, data events,
+    and the wider telemetry design.
+- **Rationale:** Organization-wide changes need durable audit evidence before they happen.
+  The first copy of management events carries no CloudTrail charge, so the cost is S3
+  storage only.
+- **Consequences:**
+  - The trail is Phase 2A.4: the first Terraform root on the new state backend, after the
+    2A.3 gate.
+  - It must be recording before the first OU or policy-type change (2A.5).
+  - Phase 2B builds on this trail and bucket instead of creating a second copy of
+    management events.

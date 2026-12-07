@@ -16,11 +16,17 @@ Regular Lab teardown applies only to `terraform/wazuh-project/`.
 
 ## Phase 2A.1 — Read-only Organizational Discovery
 
-**Status:** Next. Discovery starts after explicit authorization and after the prerequisite
-below is complete.
+**Status:** Complete (2026-12-07). The results were reviewed and led to the 2A.2 decisions
+[D-023–D-025](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement).
+- The [sanitized summary](CURRENT_STATE.md#phase-2a1-read-only-discovery-december-7) is
+  in CURRENT_STATE.md.
+- Raw JSON stays in the operator's WSL home (`~/cloudguard-discovery-raw`), outside Git.
+  The masked report also stays on the operator workstation.
+- One call was denied, `ce:GetCostAndUsage`, as expected. No write was attempted.
 
-**Prerequisite: read-only discovery permission set.** Before discovery, the operator
-creates a `CloudGuardReadOnly` permission set in IAM Identity Center:
+**Prerequisite (done; recorded in [CURRENT_STATE.md](CURRENT_STATE.md#phase-2a1-read-only-discovery-december-7)):
+read-only discovery permission set.** Before discovery, the operator creates a
+`CloudGuardReadOnly` permission set in IAM Identity Center:
 - It uses the AWS managed `SecurityAudit` policy.
 - It is assigned to the operator in Management, Security, and Lab.
 - It has three matching CLI profiles, because an AWS CLI SSO profile is tied to one account:
@@ -47,6 +53,29 @@ Management, and confirm the Identity Center home region.
 | Cross-account roles and state | Cross-account roles and trust relationships in the existing accounts, and Terraform state ownership. |
 | Billing baseline | Current cost and usage by account, read without changing budgets or cost settings. `SecurityAudit` may not include Cost Explorer reads. In that case the operator reads the billing baseline in the console, or it is recorded as a known gap. Do not widen the permission set. |
 | Discovery review | Account or access gaps, governance constraints, differences from the proposed OU hierarchy, and implications for sequencing Phase 2A. |
+
+**Notes from the 2026-12-07 run:**
+- The AWS CLI v2 on the operator workstation is installed in WSL Ubuntu, not on the Windows
+  `PATH`. Run discovery from WSL.
+- Use a wrapper that accepts only `describe-*`, `get-*`, `list-*`, and
+  `sts get-caller-identity`, and only the three read-only profiles. Log each call's
+  operation, profile, and error code.
+- Before using each profile, compare the STS account with the profile's `sso_account_id`.
+  Parse `~/.aws/config` locally; don't call `aws configure`.
+- The Identity Center home region is `us-east-2`.
+- Errors such as `NoSuchEntity`, `ResourceNotFoundException`,
+  `NoSuchPublicAccessBlockConfiguration`, `AccountNotRegisteredException`, and Security
+  Hub's `InvalidAccessException` ("not subscribed") mean the setting or resource doesn't
+  exist. They are not permission denials.
+- Under `SecurityAudit`, `ce:GetCostAndUsage` is denied, and the member-account root
+  credential state can't be read. That needs a privileged root task.
+- Keep raw output on the WSL Linux filesystem, such as `~/cloudguard-discovery-raw`.
+  `umask 077` is enforced there, but not on an NTFS drive mounted under `/mnt`.
+- To confirm a new read-only profile before use, check an allow and a deny. The allow is
+  `sts get-caller-identity`, which should return the `AWSReservedSSO_CloudGuardReadOnly`
+  role. `ForbiddenException` "No access" means the account assignment is missing. The deny
+  is a harmless write, which should return `AccessDeniedException`. The operator's check
+  used `ssm put-parameter` under `cloudguard-readonly-lab`.
 
 Record a sanitized summary in [CURRENT_STATE.md](CURRENT_STATE.md). Keep raw inventory
 and identity data outside Git. Discovery ends with a review of the inventory and recommended
@@ -85,17 +114,27 @@ set -a; . ./.env.local; set +a
 
 **Phase 1 identities and account ownership** ([DECISIONS.md](DECISIONS.md) D-014 / D-013):
 
-IAM Identity Center currently has three permission sets: `AdministratorAccess`,
-`CloudGuardOperator`, and `LabOperator`. The five documented CLI profiles map onto them:
-`AdministratorAccess` is assigned in each of the three accounts, `CloudGuardOperator` in
-Security, and `LabOperator` in Lab. Phase 2A.1 adds the read-only `CloudGuardReadOnly`
-permission set.
+IAM Identity Center has four permission sets (home region `us-east-2`, verified on
+2026-12-07 by read-only discovery):
+- `AdministratorAccess` is assigned to a group in all three accounts.
+- `CloudGuardOperator` (inline policy: assume the Security Packer execution role) is
+  assigned to a group in Security only. The Management assignment that discovery found
+  was removed on 2026-12-07 and verified read-only.
+- `LabOperator` (`PowerUserAccess`) is assigned to a group in Lab.
+- `CloudGuardReadOnly` (`SecurityAudit`) is assigned to the operator's user in all three
+  accounts.
+
+None has a permissions boundary.
 
 | Account | Admin CLI profile → permission set | Operator CLI profile → permission set | Runs |
 | --- | --- | --- | --- |
 | Management | `cloudguard-admin` → `AdministratorAccess` | — | Organizations, SSO, billing and governance |
 | Security | `security-admin` → `AdministratorAccess` | `security` → `CloudGuardOperator` | `terraform apply` of `packer-build/` + `wazuh-artifacts/`; routine `packer build` (assumes `cloud-secops-lab-packer-execution-role`) |
 | Lab | `lab-admin` → `AdministratorAccess` | `lab` → `LabOperator` | `wazuh-runtime-identity/` (persistent IAM) and `wazuh-project/` (disposable runtime) |
+
+The read-only profiles `cloudguard-readonly-mgmt`, `cloudguard-readonly-security`, and
+`cloudguard-readonly-lab` map to `CloudGuardReadOnly` in Management, Security, and Lab.
+Use them only for discovery and audit reads.
 
 ---
 

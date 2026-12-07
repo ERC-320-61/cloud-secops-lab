@@ -63,7 +63,7 @@ Organization root
         └── Production account
 ```
 
-The exact OU names, nesting, account placement and policy attachments require read-only discovery and review. Lab is independent of the application release path. Production data, credentials and deployment permissions must not be exposed to Lab. QA uses synthetic or approved sanitized data by default.
+The exact OU names, nesting, account placement and policy attachments require read-only discovery and review. Discovery ran on 2026-12-07. [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement) accepts this hierarchy, with the Management account at the root. Lab is independent of the application release path. Production data, credentials and deployment permissions must not be exposed to Lab. QA uses synthetic or approved sanitized data by default.
 
 ## 5. Governance and identity principles
 
@@ -164,7 +164,7 @@ CloudGuard succeeds when the operator can show, using reproducible code and reco
 
 This amendment is recorded in D-020 (six-account target, superseding D-014 as the target model), D-021 (persistent and temporary lifecycle, superseding D-006 platform-wide) and D-022 (hybrid monitoring; integration path open). D-014 remains the Phase 1 historical record. D-015 through D-019 and the Phase 1 implementation remain in force unless a later reviewed change explicitly supersedes them.
 
-The next task is Phase 2A.1 — read-only organizational discovery: existing accounts, OUs, policy types and attachments, delegated administrators and trusted services, IAM Identity Center instance, permission sets and assignments, cross-account roles, state ownership, and billing baseline. Discovery runs under a dedicated read-only permission set. Creating that permission set is a small reviewed operator change in Management, recorded in CURRENT_STATE.md. Discovery itself creates no accounts, moves no OUs, attaches no policies, changes no identities and enrolls no services.
+Phase 2A.1 read-only organizational discovery ran on 2026-12-07 under the dedicated `CloudGuardReadOnly` permission set. It created no accounts, moved no OUs, attached no policies, changed no identities and enrolled no services. Phase 2A.2 recorded the OU structure and workload placement (D-023), centralized root access and IAM delegation (D-024), and a minimal organization CloudTrail trail (D-025). The exact next task is kept in CURRENT_STATE.md.
 
 Before any new Phase 2A Terraform root is applied, the existing local state must have an off-machine backup, a reviewed state backend and recovery design must exist, and baseline CI checks must run on the repository.
 

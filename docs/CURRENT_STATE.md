@@ -13,13 +13,13 @@
 
 | Field | Value |
 | --- | --- |
-| Last updated | 2026-12-06 |
-| Latest work | December 6 documentation work: the scope rewrite, the [account ID cleanup](#december-6-account-id-cleanup-in-documentation), and the [charter alignment pass](#december-6-charter-alignment-pass). All three are uncommitted. |
-| Git closeout | GitHub `main` (`origin/main`) is `2116363`, which merged [PR #1](https://github.com/ERC-320-61/cloud-secops-lab/pull/1) (`41a4ac1`) on December 3, 2026 (Pacific time). This checkout is on `feat/multi-account-cloudguard` at `41a4ac1`, in sync with its remote branch, with uncommitted documentation changes. Local `main` is still `8e5e72d`, five commits behind `origin/main`, and was not moved. Verified on 2026-12-06 with `git rev-parse --short` and `git status -sb`. The December 6 work is on branch `docs/dec6-charter-alignment` (PR pending). |
-| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A next, implementation pending.** |
-| Accounts | Management, Security, and Lab exist. Development, QA, and Production are approved target accounts awaiting provisioning (D-020). |
-| Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. |
-| Next task | [Phase 2A.1 — Read-only Organizational Discovery](#exact-next-logical-task), pending authorization and the operator-created `CloudGuardReadOnly` permission set. See [Do NOT work on yet](#do-not-work-on-yet). |
+| Last updated | 2026-12-07 |
+| Latest work | [Phase 2A.2 decisions](#phase-2a2-decisions-december-7) (D-023, D-024, D-025) were recorded and the Phase 2A plan was renumbered to 2A.1–2A.15. A read-only [Management workload inventory](#management-workload-inventory-2026-12-07) closed discovery gap 2. The `CloudGuardOperator` Management assignment was removed (2026-12-07). |
+| Git closeout | GitHub `main` (`origin/main`) is `717fe7c`, which merged PR #2 (`docs/dec6-charter-alignment`) on December 6, 2026. The 2A.1 and 2A.2 documentation is committed on branch `docs/2a2-decisions` and pushed. No PR has been opened. Verify with `git status -sb` and `git log --oneline -3`. |
+| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1 discovery and 2A.2 decisions complete.** |
+| Accounts | Management, Security, and Lab exist, all directly under the organization root with no OUs (verified 2026-12-07). The D-023 OU structure is decided but not created (2A.5). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
+| Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
+| Next task | [Phase 2A.3 — IaC safety baseline](#exact-next-logical-task). It gates any new Phase 2A Terraform root. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
@@ -28,6 +28,199 @@ Open `F:/cloud-secops-lab` (WSL `/mnt/f/cloud-secops-lab`) and follow
 Preserve the empty Lab runtime state and pre-teardown backup, all persistent state and
 backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
 Verify branch and working-tree state before any later Git integration.
+
+### Phase 2A.1 read-only discovery (December 7)
+
+**Prerequisite completed: the `CloudGuardReadOnly` permission set.**
+- The operator created it in IAM Identity Center (Management, home region `us-east-2`) on
+  2026-12-07.
+- It uses only the AWS managed `SecurityAudit` policy, with no inline policy and no
+  permissions boundary, and a 1-hour session.
+- It is assigned directly to the operator's user in Management, Security, and Lab. The
+  CLI profiles are `cloudguard-readonly-mgmt`, `cloudguard-readonly-security`, and
+  `cloudguard-readonly-lab`.
+- **Operator allow/deny check**, before discovery:
+  - **Allow.** `sts get-caller-identity` returned the `AWSReservedSSO_CloudGuardReadOnly`
+    role in Management, Security, and Lab. Management first returned `ForbiddenException`
+    ("No access") until its missing assignment was added.
+  - **Deny.** `ssm put-parameter` under `cloudguard-readonly-lab` returned
+    `AccessDeniedException` ("no identity-based policy allows the ssm:PutParameter
+    action").
+- **Corroborating evidence from discovery:**
+  - STS confirmed each profile is the `AWSReservedSSO_CloudGuardReadOnly_*` role in its
+    expected account.
+  - 130 of 146 read calls succeeded.
+  - `ce:GetCostAndUsage` was denied, as expected.
+  - Discovery attempted no write, so it adds no write-deny evidence of its own.
+
+**How discovery ran.** The operator authorized the read-only CLI use and ran `aws sso login`.
+- The agent ran AWS CLI v2 from WSL Ubuntu. Windows has no `aws` on `PATH`.
+- A wrapper allowed only `describe-`, `get-`, `list-`, and `sts get-caller-identity`, and
+  only the three read-only profiles. It never had to refuse a call.
+- No Terraform, Packer, or repository script ran.
+- The raw JSON and the masked report stay outside the repository, on the operator
+  workstation. The raw discovery evidence now lives in the operator's WSL home
+  (`~/cloudguard-discovery-raw`), not on `F:`.
+
+**Sanitized summary.** Account IDs are placeholders.
+
+| Area | Observed |
+| --- | --- |
+| Organization | Feature set `ALL`. Management `<MANAGEMENT_ACCOUNT_ID>` joined by invitation. Security and Lab were created by Organizations on 2026-09-08. |
+| Topology | **No OUs.** All three accounts sit directly under the root. The charter's candidate tree doesn't exist yet. |
+| Policies | **No policy types enabled at the root.** No SCP, RCP, tag, backup, AI opt-out, or declarative policy is attached anywhere. Only the AWS managed `FullAWSAccess` SCP object exists. |
+| Trusted access and delegation | `sso.amazonaws.com` (2026-09-06) and `iam.amazonaws.com` (2026-11-22). **Security `<SECURITY_ACCOUNT_ID>` is the delegated administrator for IAM** (2026-11-22). |
+| Root access | IAM organization features `RootCredentialsManagement` and `RootSessions` are **enabled** (centralized root access). Management root: MFA on, no access keys. Member root MFA reports 0 and no keys. Whether member root credentials exist can't be read under `SecurityAudit`. |
+| Identity Center | One instance in `us-east-2`. Four permission sets, none with a boundary. Assignments: `AdministratorAccess` to 1 group in all three accounts. `CloudGuardOperator` (inline: assume the Security Packer role) to 1 group in **Security and Management**. `LabOperator` (`PowerUserAccess`) to 1 group in Lab. `CloudGuardReadOnly` to 1 user in all three. That's 3 groups and 1 user in total. |
+| Cross-account roles | `OrganizationAccountAccessRole` exists in Security and Lab and trusts `<MANAGEMENT_ACCOUNT_ID>:root` **with no condition**. The Phase 1 Packer execution role trust matches D-013. |
+| Management account contents | **One IAM user** in an `admin` group, with console sign-in, MFA, and one inactive access key. No account password policy. A website alert-forwarder Lambda role and API Gateway and CloudFront-logger service-linked roles show **workload resources in Management**, which the charter excludes. |
+| Audit and security services | **No active CloudTrail trail in any account.** Management's single `us-west-2` trail has not logged since 2024-11. Security and Lab have none. GuardDuty, Security Hub, Config, and Access Analyzer are off in all three accounts (`us-east-2`). |
+| Account settings (all three) | AMI block public access is already `block-new-sharing`. Snapshot block public access is `unblocked`. EBS default encryption is off. No account-level S3 public access block. |
+| Phase 1 consistency | Matches the docs. Packer execution role, three immutable scan-on-push ECR repositories, artifact bucket (all four public access blocks, SSE-S3), private golden AMI, build VPC, Lab role and instance profile. Lab has no runtime VPC, instance, or endpoint, only its default VPC. |
+| Billing | `ce:GetCostAndUsage` was denied under `SecurityAudit`. That's a recorded gap. The operator reads November 2026 cost by account in the console. |
+
+**Gaps.**
+- One denied call: the billing read above.
+- Not readable under `SecurityAudit`: the member-account root credential state.
+- Not in the inventory scope:
+  - the Management workload resources. Closed by the
+    [Management workload inventory](#management-workload-inventory-2026-12-07).
+  - Management IAM group and policy contents
+  - security services outside `us-east-2`
+
+**Findings.** These are ranked in the off-repository report. D-023–D-025 resolve them.
+- **High:**
+  - No guardrail layer: no OUs and no enabled policy types.
+  - No active audit trail before organization-wide changes begin.
+  - Workload resources and a standing IAM admin user in Management.
+  - Centralized root access and Security's IAM delegated administration were enabled on
+    2026-11-22 but not recorded in the docs or DECISIONS.md.
+- **Medium:**
+  - The unconditioned `OrganizationAccountAccessRole`.
+  - `CloudGuardOperator` is assigned in Management. Removed 2026-12-07.
+  - Turning on EBS default encryption in Security would encrypt AMI snapshots with the
+    AWS-managed key, which breaks the D-015 Lab share unless a customer-managed key
+    design comes first.
+  - No account-level S3 public access block.
+  - No billing baseline.
+
+The 2A.2 decisions below accepted the suggested order changes.
+
+#### Management workload inventory (2026-12-07)
+
+This closes discovery gap 2, the Management workload resources.
+
+**How it ran.**
+- Profile: `cloudguard-readonly-mgmt` only, with the same read-only wrapper as 2A.1. STS
+  confirmed the `CloudGuardReadOnly` role in Management.
+- Regions: `us-east-1`, `us-east-2`, and `us-west-2`, plus the global services.
+- **112 calls, 0 refused, 16 denied.** Every denial is `cloudwatch:GetMetricStatistics`
+  (S3 storage metrics), which `SecurityAudit` doesn't allow. That's a recorded gap. Object
+  listing replaced it for the trail bucket.
+- The other 11 errors mean the resource or setting doesn't exist:
+  - `NoSuchWebsiteConfiguration` ×8
+  - `NoSuchBucketPolicy` ×2
+  - `NoSuchLifecycleConfiguration` ×1
+- Raw output is in `~/cloudguard-discovery-raw/2026-12-07-mgmt/` in the operator's WSL home.
+- Bucket names that contain the account ID are masked below.
+
+**(a) Public S3 exposure: none found.** The account-level S3 public access block looks
+safe for Management.
+- The account has eight buckets:
+  - none has a static website configuration
+  - no bucket policy evaluates as public
+  - no bucket ACL grants access to the `AllUsers` or `AuthenticatedUsers` groups
+- Seven buckets have all four bucket-level public access block settings on.
+- The exception is the Elastic Beanstalk default bucket
+  `elasticbeanstalk-us-west-2-<MANAGEMENT_ACCOUNT_ID>`, created 2024-09-29:
+  - all four settings off
+  - `ObjectWriter` ownership, so ACLs are enabled
+  - a non-public policy
+  - no Elastic Beanstalk environment exists in `us-west-2`
+  - object ACLs weren't checked
+
+  An account-level block would only remove any public object ACLs in this unused bucket.
+- All four CloudFront distributions use S3 REST origins with **Origin Access Control**. None
+  uses OAI, an S3 website endpoint, or a custom origin.
+- Recheck immediately before the account setting is applied (2A.3 design, separate
+  authorization).
+
+**(b) Workload resources.** All are in Management.
+
+| Workload | Resource | Region |
+| --- | --- | --- |
+| Chillstepdudes | CloudFront distribution (production). Aliases `chillstepdude.com` and `www.chillstepdude.com`. WAF web ACL attached. OAC origin: S3 bucket `chillstepdude-prod`. | Global, bucket in `us-east-2` |
+| Chillstepdudes | CloudFront distribution (preview). WAF web ACL attached. OAC origin: S3 bucket `chillstepdude-preview`. Viewer authentication through CloudFront Function `chillstepdude-preview-auth`. | Global, bucket in `us-east-2` |
+| Chillstepdudes | Two WAF web ACLs created by CloudFront (`CLOUDFRONT` scope) | `us-east-1` |
+| Chillstepdudes | ACM certificate `chillstepdude.com`: issued, in use, expires 2027-05-17 | `us-east-1` |
+| Chillstepdudes | Route 53 public hosted zone `chillstepdude.com` (8 records) | Global |
+| Chillstepdudes | Alerting: a CloudWatch Logs subscription on the preview-auth function's log group feeds Lambda `chillstepdude-site-alert-forwarder` (Python 3.13), which publishes to SNS topic `chillstepdude-site-alerts` | `us-east-1` |
+| SprintOps | API Gateway HTTP API (`$default` stage). The default `execute-api` endpoint is enabled. | `us-east-1` |
+| SprintOps | Three Lambda functions (Node.js 20: sprints, items, dashboard), one execution role and DynamoDB policy, three log groups | `us-east-1` |
+| SprintOps | DynamoDB tables `Sprints` and `WorkItems` | `us-east-1` |
+| SprintOps | Two front-end stacks, each an S3 bucket behind CloudFront with OAC. One is older, from 2026-03-24 (`sprintopstracker-frontend-dev`). The other is Terraform-managed, from 2026-09-08 (`sprintops-tracker-dev-frontend-<MANAGEMENT_ACCOUNT_ID>`), with CloudFront Function `sprintops-tracker-dev-spa-router`. No custom domain. | Global, buckets in `us-east-1` |
+| SprintOps | Terraform state bucket `sprintops-tracker-<MANAGEMENT_ACCOUNT_ID>-tfstate` | `us-east-1` |
+
+Other items in Management that belong to neither workload:
+- a 2024 course-lab bucket (`us-west-2`)
+- the unused Elastic Beanstalk bucket
+- a `lab-vpc` (`10.0.0.0/16`) in `us-east-1` with no instances
+- a second public hosted zone for another domain (5 records)
+- the Phase 1 rollback AMI and snapshot (`us-east-2`)
+- the `app-logging` resources below
+
+The Phase 5 migration plan should decide what happens to each item and to the SprintOps
+Terraform state.
+
+**(c) The stopped `app-logging` trail (`us-west-2`).** It stopped logging on 2024-11-11
+and has collected nothing since.
+
+| Resource | Retention | Cost |
+| --- | --- | --- |
+| S3 bucket `aws-cloudtrail-logs-<MANAGEMENT_ACCOUNT_ID>-c00e5c1a` | 190 objects, 577,748 bytes, all `STANDARD`. Versioning never enabled, no lifecycle, so kept indefinitely. Private: all four public access block settings on, `BucketOwnerEnforced`. | Under $0.01/month |
+| KMS key `alias/app-logging` | Customer managed, enabled, created 2024-11-11, automatic rotation off. It encrypts the trail's log objects. | **About $1/month at list price**, the only material cost |
+| CloudWatch Logs group `app-logging` | Never expires. 358,755 bytes stored. Not KMS-encrypted. | Under $0.01/month |
+
+For 2A.4: decide whether to keep or delete about 0.6 MB of 2024 logs. Deleting the KMS key
+makes the bucket's objects unreadable, so it comes last, after the bucket decision and a
+check that nothing else uses the key. Key deletion has a 7–30 day waiting period.
+
+### Phase 2A.2 decisions (December 7)
+
+Documentation only. No AWS, Terraform, Packer, or repository script ran.
+
+- **[D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement): OU structure and workload placement.**
+  - The OU tree is the charter's candidate hierarchy. Management stays at the root.
+  - Enabling SCPs keeps `FullAWSAccess` attached, and baseline guardrails are added as
+    deny-style SCPs.
+  - The SCP pilot runs on the Sandbox OU (Lab).
+  - The Chillstepdudes website moves from Management to Production, and SprintOps moves to
+    Development. The Management-hosted workload is a recorded exception until it migrates.
+  - Renaming the Management account is optional.
+- **[D-024](DECISIONS.md#d-024--centralized-root-access-and-iam-delegated-administration): centralized root access and IAM delegation.**
+  - The operator's 2026-11-22 change is recorded and kept.
+  - Security `AdministratorAccess` stays assigned to a single group.
+  - `sts:AssumeRoot` activity will be captured by the D-025 trail.
+  - The Management root user is the final break-glass.
+  - The Management IAM user stays until both workloads migrate. Its inactive key is
+    deleted, and a password policy is set, in 2A.6.
+  - The `OrganizationAccountAccessRole` posture is decided in 2A.6.
+- **[D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a): minimal organization trail.**
+  - One organization trail from Management, recording read and write management events
+    from all regions to a dedicated Security log bucket with 365-day expiry.
+  - It is delivered in 2A.4, before any OU or policy-type change.
+  - The stopped `app-logging` trail is removed after the new trail is verified.
+- **D-015 and D-020** gained a note on EBS default encryption in Security and a
+  cross-reference to D-023.
+- **Roadmap.** Phase 2A is renumbered 2A.1–2A.15. Phase 5 now includes the
+  Chillstepdudes and SprintOps migrations.
+- **`CloudGuardOperator` removed from Management — complete (2026-12-07).** The operator
+  removed the `CloudGuardOperator` assignment from the Management account. A read-only
+  check under `cloudguard-readonly-mgmt` confirmed it:
+  - 0 assignments in Management
+  - the permission set is now provisioned only in Security
+
+  The permission set stays, because Security uses it.
 
 ### December 6 charter alignment pass
 
@@ -746,17 +939,18 @@ to isn't being recreated).
 
 ## Planned capabilities
 
-- **Phase 2A:** Work items in order:
-  1. Read-only discovery (2A.1).
-  2. OU design (2A.2).
-  3. IaC safety baseline (2A.3): state backup, backend and recovery, and baseline CI.
-  4. Root access and break-glass (2A.4).
-  5. Baseline SCP pilot (2A.5).
-  6. Development, QA, and Production provisioning into their target OUs (2A.6).
-  7. Identity Center access, RCPs, permissions boundaries, delegated IAM administration,
-     deployment identities, and cost controls (2A.7–2A.12).
-
-  Organizational discovery is pending its read-only permission set.
+- **Phase 2A:** Work items in order. 2A.1 and 2A.2 are complete.
+  1. Read-only discovery (2A.1). Complete.
+  2. OU design and decisions D-023–D-025 (2A.2). Complete.
+  3. IaC safety baseline (2A.3): state backup, backend and recovery, baseline CI, and the
+     account-settings design.
+  4. Minimal organization trail (2A.4, D-025). This is the first root on the new backend.
+  5. Organization structure (2A.5): create the OUs, move Security and Lab, and enable SCPs.
+  6. Root access verification and break-glass (2A.6, D-024).
+  7. Baseline SCP pilot on the Sandbox OU (2A.7).
+  8. Development, QA, and Production provisioning into their target OUs (2A.8).
+  9. Identity Center access, RCPs, permissions boundaries, delegated IAM administration,
+     deployment identities, cost controls, and closeout (2A.9–2A.15).
 - **Phase 2B:** CloudTrail, GuardDuty, Security Hub, selected Config and CloudWatch,
   centralized encrypted S3 logs, retention, and ingestion monitoring.
 - **Phases 3–4:** Security Lake feasibility, Athena, OCSF where appropriate, integration
@@ -863,79 +1057,91 @@ confirmed that all images and objects survived. Whether to prune older versions 
 
 | Decision needed | Review point |
 | --- | --- |
-| Actual account and OU inventory, proposed OU hierarchy, placement and account provisioning sequence | 2A.1 discovery, then 2A.2 OU design recorded as a new decision. Provisioning is 2A.6, after the 2A.5 SCP pilot. |
-| Workforce access and recovery, root access and break-glass, delegated administrators, SCP and RCP scope and pilot target, IAM boundaries and deployment trust | 2A.4, 2A.5, and 2A.7–2A.11, after discovery |
+| `OrganizationAccountAccessRole` posture (keep with conditions, or remove) and member-account root credential state | 2A.6, before 2A.8 provisioning (D-024) |
+| Workforce access and recovery, SCP baseline content, RCP scope, IAM boundaries (including for permission sets) and deployment trust | 2A.7 and 2A.9–2A.13 |
+| Keep or delete the stopped `app-logging` trail's 0.6 MB of 2024 logs, then retire its KMS key (about $1/month) and log group | 2A.4 (D-025). The [inventory](#management-workload-inventory-2026-12-07) has the facts. |
 | Terraform state backend versus local state, ownership, locking, access, migration and recovery | 2A.3 IaC safety baseline. This gates any new 2A Terraform root. Four current roots across Lab and Security use local state. |
-| Packer execution role breadth: EC2 actions and image or snapshot attribute permissions on all resources | 2A.3 design of tag conditions and account-level AMI and EBS snapshot block-public-access. See D-013. Code and settings changes need separate authorization. |
-| Cost alert thresholds and allocation tags, approved cost envelope, preventive SCPs | 2A and 2B. Charter amounts are provisional. |
+| Packer execution role breadth: EC2 actions and image or snapshot attribute permissions on all resources | 2A.3 design of tag conditions and snapshot block-public-access (image block-public-access is already on). See D-013. Code and settings changes need separate authorization. |
+| Cost alert thresholds and allocation tags, approved cost envelope, preventive SCPs | 2A.14 and 2B. Charter amounts are provisional. The operator reads the billing baseline in the Billing console. |
 | Service enrollment and regional scope, central log access, encryption and retention | 2B design |
 | Security Lake versus the established EventBridge → Firehose → S3 → SQS → Wazuh path, source/schema coverage, Wazuh subscription and replay | 3, after Phase 2B source and cost baselines |
 | Production response authorization, escalation and recovery | 4, before any production action |
-| Website architecture, release approval, monitoring and rollback objectives | 5 workload design |
+| Website architecture, release approval, monitoring and rollback objectives, and the migration plan for Chillstepdudes (Management → Production) and SprintOps (→ Development) | 5 workload design (D-023) |
 | ECR image and S3 artifact retention and pruning | D-016 and D-021. Keep existing published artifacts available to Lab. |
 
 ## Exact next logical task
 
-**Phase 2A.1 — Read-only Organizational Discovery.**
+**Phase 2A.3 — IaC safety baseline.** It gates any new Phase 2A Terraform root.
 
-**Prerequisite (operator change, not yet done).** Before discovery, the operator creates a
-`CloudGuardReadOnly` permission set in IAM Identity Center:
-- It uses the AWS managed `SecurityAudit` policy.
-- It is assigned to the operator in Management, Security, and Lab.
-- It has three matching CLI profiles, one per account: `cloudguard-readonly-mgmt`,
-  `cloudguard-readonly-security`, and `cloudguard-readonly-lab`.
+2A.1 discovery and the 2A.2 decisions ([D-023–D-025](#phase-2a2-decisions-december-7)) are
+complete. The deliverables are in
+[ROADMAP.md](ROADMAP.md#phase-2a--multi-account-governance--identity-engineering):
+- a verified off-machine backup of the existing local state
+- a reviewed state backend, locking, recovery, and migration plan
+- baseline CI with no AWS credentials
+- designs for provider account guards and `prevent_destroy`
+- Packer execution role tag conditions
+- the account-settings baseline:
+  - snapshot block-public-access set to `block-all-sharing`
+  - the S3 account-level public access block, in Management only after confirming no
+    bucket is publicly served
+  - EBS default encryption everywhere except Security (D-015)
+  - keeping image block-public-access on
 
-This is a small, reviewed change in Management. Record it here when it is done.
+Designs and CI are repository work. Any state migration, backend creation, or account
+setting change needs its own explicit authorization.
 
-Today IAM Identity Center has three permission sets: `AdministratorAccess`,
-`CloudGuardOperator`, and `LabOperator`. The five documented CLI profiles map onto them:
+After 2A.3, the next item is 2A.4, the minimal organization trail (D-025). It is the first
+Terraform root on the new backend, and it must be recording before 2A.5 creates any OU or
+enables any policy type.
+
+IAM Identity Center has four permission sets (verified 2026-12-07). The eight documented
+CLI profiles map onto them:
 - `cloudguard-admin`, `security-admin`, and `lab-admin` use `AdministratorAccess` in
   Management, Security, and Lab.
-- `security` uses `CloudGuardOperator` in Security.
-- `lab` uses `LabOperator` in Lab.
-
-**Discovery.** Start only after explicit authorization, and only under the read-only
-discovery profiles. Confirm the caller and intended scope. Record:
-- the organization feature set, the management and member accounts, and the root and OU
-  hierarchy
-- enabled policy types and direct and inherited attachments
-- delegated administrators and trusted services
-- the IAM Identity Center instance and home region, permission sets, and account
-  assignments
-- cross-account roles, Terraform state ownership, and the billing baseline
-
-Record inaccessible data and permission gaps without changing access.
-[Discovery scope and evidence](RUNBOOK.md#phase-2a1--read-only-organizational-discovery)
-
-The deliverable is a sanitized inventory, gaps, and a review of the proposed OU topology
-and the Phase 2A execution order in [ROADMAP.md](ROADMAP.md#phase-2a--multi-account-governance--identity-engineering).
-After 2A.1, the next items are 2A.2 (OU design, recorded as a new decision) and 2A.3 (IaC
-safety baseline). 2A.3 gates any new Phase 2A Terraform root.
+- `security` uses `CloudGuardOperator` in Security, its only assignment. The Management
+  assignment that discovery found was removed on 2026-12-07.
+- `lab` uses `LabOperator` (`PowerUserAccess`) in Lab.
+- `cloudguard-readonly-mgmt`, `cloudguard-readonly-security`, and
+  `cloudguard-readonly-lab` use `CloudGuardReadOnly` (`SecurityAudit`).
 
 ### Do NOT work on yet
 
-None of the following is authorized by the 2A.1 task. Each needs a new, explicitly
-authorized task:
+D-023–D-025 are decisions, not authorizations. None of the following is authorized
+until its roadmap item is reached and explicitly authorized:
 
-- Account creation or closure, and OU creation or moves.
-- SCP, RCP, or any other organization policy creation or attachment.
-- IAM Identity Center changes, except the operator-created read-only discovery permission
-  set (`CloudGuardReadOnly`) described above.
-- Enrolling or enabling any AWS service (CloudTrail, GuardDuty, Security Hub, Config,
-  Security Lake, and others).
+- Organization trail, log bucket, or any other CloudTrail creation, and removal of the
+  `app-logging` trail. Wait for 2A.4, after the 2A.3 gate.
+- OU creation, account moves, and enabling the SCP or any other policy type. Wait for
+  2A.5, after the trail is recording.
+- SCP, RCP, or any other organization policy creation or attachment. Wait for 2A.7 and
+  2A.10.
+- Account creation or closure. Wait for 2A.8.
+- Changes to member-account root credentials, `OrganizationAccountAccessRole`, the
+  Management IAM user (its key or password policy), or IAM delegated administration. Wait
+  for 2A.6.
+- IAM Identity Center changes.
+- Account-setting changes: snapshot or image block-public-access, the S3 account-level
+  public access block, and EBS default encryption. 2A.3 designs these. Applying them is a
+  separate authorized task.
+- Enrolling or enabling GuardDuty, Security Hub, Config, Security Lake, or other security
+  services (Phase 2B).
+- Migrating the Chillstepdudes or SprintOps workloads (Phase 5).
 - Terraform `apply` or `destroy`, state migration, Packer builds, and ECR or S3 publishing.
 - Any other AWS mutation.
 
 ### Latest documentation milestone
 
-See the [December 6 charter alignment pass](#december-6-charter-alignment-pass). The earlier
+The latest milestone is the [Phase 2A.2 decisions](#phase-2a2-decisions-december-7). Before
+that came the [December 6 charter alignment pass](#december-6-charter-alignment-pass). The earlier
 December 6 scope rewrite updated `README.md`, `AGENTS.md`, and
 `docs/{PROJECT_CHARTER,ARCHITECTURE,CURRENT_STATE,ROADMAP,DECISIONS,RUNBOOK}.md`.
 D-020 expands the target account model, D-021 clarifies infrastructure lifecycle, and
-D-022 records the hybrid security direction. The proposed OU hierarchy and security data
-path selection remain open. No Phase 1 operational blocker was identified in this review.
-Phase 2A prerequisites still require an authorized discovery session. Phase 1 validation
-evidence is retained from prior runs.
+D-022 records the hybrid security direction. D-023 has since settled the OU hierarchy.
+Security data path selection remains open. No Phase 1 operational blocker was identified in this review.
+The authorized 2A.1 discovery session ran on 2026-12-07. Phase 1 validation evidence is
+retained from prior runs. On 2026-12-07 the [2A.2 decisions](#phase-2a2-decisions-december-7)
+updated `README.md` and `docs/{PROJECT_CHARTER,ARCHITECTURE,CURRENT_STATE,ROADMAP,DECISIONS,RUNBOOK}.md`.
 
 ---
 
