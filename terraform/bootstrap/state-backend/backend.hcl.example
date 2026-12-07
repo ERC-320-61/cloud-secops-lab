@@ -1,0 +1,7 @@
+# Template for the Git-ignored backend.<account>.hcl used by this root (D-026).
+# Generate the real file from .env.local; see README.md. Never commit it.
+bucket       = "cloudguard-tfstate-<ACCOUNT_ID>"
+key          = "bootstrap/state-backend/terraform.tfstate"
+region       = "us-east-2"
+use_lockfile = true
+encrypt      = true

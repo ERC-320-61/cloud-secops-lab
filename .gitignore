@@ -47,3 +47,17 @@ credentials
 .idea/
 .DS_Store
 Thumbs.db
+
+# Terraform partial backend configuration (D-026): generated from .env.local.
+backend.hcl
+backend.*.hcl
+!backend.hcl.example
+
+# Packer variable files can hold account IDs.
+*.pkrvars.hcl
+
+# Local tool settings, logs, and Python environments
+.claude/settings.local.json
+*.log
+.venv/
+__pycache__/

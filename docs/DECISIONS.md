@@ -931,3 +931,69 @@ repositories and bucket contain the verified B2/B3 artifacts.
   - It must be recording before the first OU or policy-type change (2A.5).
   - Phase 2B builds on this trail and bucket instead of creating a second copy of
     management events.
+
+---
+
+## D-026 — Per-account Terraform state backends
+
+- **Status:** Accepted (2026-12-07). Phase 2A.3 decision. Bootstrap code is written and
+  validated in CI. Nothing is applied yet.
+- **Context:** The four Phase 1 roots keep local state on one workstation. Account selection
+  for `packer-build` depended on a Terraform workspace. D-025 and the 2A.5 organization roots
+  must not start on local state (2A.3 gate).
+- **Decision:**
+  - **One state bucket per account**, in `us-east-2`, named `cloudguard-tfstate-<ACCOUNT_ID>`:
+    - versioning on. Noncurrent versions expire after 90 days, but the newest 10 noncurrent
+      versions are always kept. Expired delete markers are cleaned up.
+    - SSE-S3, consistent with D-010. A KMS key is a later decision.
+    - all four public access block settings on, and Object Ownership `BucketOwnerEnforced`
+    - a bucket policy that denies requests without TLS, and denies object access to every
+      principal except that account's `AWSReservedSSO_AdministratorAccess_*` role and the
+      reserved deployment-role path `role/cloudguard/deployment/*` for 2A.13. It uses
+      `ArnNotLike` on `aws:PrincipalArn`.
+    - `prevent_destroy` on the bucket
+  - **Lockout recovery.** If the policy ever blocks the administrators, the IAM delegated
+    administrator (Security, D-024) runs the centralized-root-access privileged task
+    `S3UnlockBucketPolicy` for the affected member account and deletes the bucket policy. The
+    Management account's own bucket falls back to the Management root user, the final
+    break-glass.
+  - **Locking.** S3 native lock files (`use_lockfile = true`), with no DynamoDB table. Roots
+    on the backend require Terraform `>= 1.10`. CI and the operator standardize on `1.17.2`
+    (`/.terraform-version`).
+  - **Key layout.** `<root-name>/terraform.tfstate`, one root per key. Workspaces are no
+    longer used to select accounts. Provider account guards do that (2A.3 design).
+  - **Partial backend configuration.** Committed code has `backend "s3" {}`. The bucket name
+    and other settings come from a Git-ignored `backend.hcl` per root, generated from
+    `.env.local`. A `backend.hcl.example` with placeholders is committed.
+  - **Bootstrap.** One reusable root, `terraform/bootstrap/state-backend/`, is applied once
+    per account with local state. It then moves its own state into the bucket it created
+    (`terraform init -migrate-state`, key `bootstrap/state-backend/terraform.tfstate`).
+    [Procedure](../terraform/bootstrap/state-backend/README.md)
+  - **Order.** Security and Lab first, because they hold the existing Phase 1 roots. Then
+    Management, for the D-025 trail and the 2A.5 organization roots. Development, QA, and
+    Production get theirs in 2A.8.
+  - **Phase 1 migration plan.** This is a separate authorized task.
+    - One root at a time, after a fresh encrypted backup.
+    - Success means `terraform plan` shows no changes after migration. Keep the local copy
+      until that's verified.
+    - `packer-build`'s `security` workspace state moves to key `packer-build/terraform.tfstate`.
+      The empty Management `default` state is archived, not migrated.
+    - Rollback: migrate back to local state from the retained copy.
+  - **Recovery drill (planned).** Restore a previous state version from S3 versioning, using
+    the Lab `wazuh-project` root, whose state is empty and therefore safe.
+  - **Out of scope.** The pre-existing SprintOps state bucket in Management is outside
+    CloudGuard. It moves with SprintOps in Phase 5 (D-023).
+- **Rationale:**
+  - Per-account buckets keep each account's state inside its own trust boundary. A
+    compromised or misconfigured account can't read or overwrite another account's state.
+  - Native S3 locking removes the DynamoDB table and its cost.
+  - Versioning with bounded retention gives point-in-time recovery without unbounded storage.
+  - Partial configuration keeps account IDs out of the public repository.
+- **Consequences:**
+  - `terraform/bootstrap/state-backend/` is a fifth Terraform root, justified by its
+    per-account, run-once lifecycle (D-008).
+  - Each Phase 1 root needs a `backend "s3" {}` block, a `backend.hcl`, and an account guard
+    before migration. Those code changes are designed in
+    [2A3-iac-safety-baseline.md](designs/2A3-iac-safety-baseline.md) and applied in a later
+    authorized task.
+  - Operators must keep `backend.hcl` and `backend.*.hcl` files out of Git (`.gitignore`).

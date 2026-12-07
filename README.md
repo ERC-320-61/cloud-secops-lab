@@ -9,7 +9,10 @@ products. The repository remains `cloud-secops-lab`.
 (2A.1) ran on December 7, 2026. The OU structure, root-access posture, and a minimal
 organization CloudTrail trail are now decided (2A.2:
 [D-023–D-025](docs/DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)).
-**Next is 2A.3, the IaC safety baseline.** It gates any new Phase 2A Terraform root.
+**2A.3, the IaC safety baseline, is in review.** It covers per-account state backends
+([D-026](docs/DECISIONS.md#d-026--per-account-terraform-state-backends)), a bootstrap root that
+isn't applied yet, baseline CI, and the [guard and account-settings design](docs/designs/2A3-iac-safety-baseline.md).
+It gates any new Phase 2A Terraform root.
 The December 3, 2026 Lab run proved private Wazuh deployment, first boot, Dashboard sign-in
 through SSM, authenticated Manager API connectivity, and runtime-only teardown. All 13
 runtime resources were removed and the persistent resources were reverified.
@@ -56,6 +59,7 @@ flowchart LR
 | [Roadmap](docs/ROADMAP.md) | Phases 0–7, dependencies, deliverables, and measurable exit criteria. |
 | [Decision log](docs/DECISIONS.md) | Current and historical architecture decisions. |
 | [Runbook](docs/RUNBOOK.md) | Validated Phase 1 procedures and Phase 2A discovery scope. |
+| [Designs](docs/designs/) | Detailed designs behind roadmap items: the [2A.3 IaC safety baseline](docs/designs/2A3-iac-safety-baseline.md) and the [checkov baseline triage](docs/designs/checkov-baseline.md). |
 
 ## Repository layout
 
@@ -64,8 +68,11 @@ README.md                     project entry point (this file)
 AGENTS.md                     contributor guide — reading order, source-of-truth, handoff rules
 CLAUDE.md                     tool-specific instruction file (defers to AGENTS.md)
 docs/                         project record (charter, architecture, state, roadmap, decisions, runbook)
+  designs/                    detailed designs (2A.3 IaC safety baseline, checkov baseline)
+.github/workflows/ci.yml      baseline CI — fmt/validate, tflint, checkov, packer, shellcheck, unit tests, gitleaks, account-ID guard
 wazuh/                        Wazuh 4.14.7 single-node Compose inputs, image pins, and offline bootstrap helpers
 scripts/                      local Wazuh artifact staging, publication, verification, and tests
+  check_account_ids.sh        CI guard: no 12-digit account IDs in tracked files outside the allowlist
 packer/                       Ubuntu 24.04 Wazuh base AMI build — owned by the Security account (D-014)
   wazuh-ami.pkr.hcl                 source: build-network filters + assume_role + ami_users/snapshot_users (D-012/13/15)
   ami-sharing.pkr.hcl              required lab_account_id var (cross-account AMI share — D-015)
@@ -81,6 +88,7 @@ terraform/wazuh-artifacts/    Terraform root - persistent ECR + S3 artifact laye
 terraform/wazuh-project/      Terraform root - disposable Wazuh runtime — LAB account (D-006/D-014/D-017/D-019)   validated and torn down
   providers.tf variables.tf networking.tf endpoints.tf security.tf ec2.tf outputs.tf  apply LAST; owns no IAM/ECR/S3
   scripts/install-wazuh.sh.tftpl    EC2 user-data template — ECR registry passed in explicitly (D-017)
+terraform/bootstrap/state-backend/  Terraform root - per-account S3 state bucket (D-026), applied once per account   NOT APPLIED
 ```
 
 No longer present: `terraform/wazuh-project/roles.tf` — moved to
