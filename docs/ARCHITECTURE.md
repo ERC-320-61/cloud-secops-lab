@@ -208,14 +208,24 @@ awaiting provisioning.
 
 Phase 1 profiles and permission sets remain documented in the
 [Runbook](RUNBOOK.md#0-prerequisites). The future workforce and deployment access matrix
-depends on Phase 2A.1 read-only discovery and the 2A.7 access design.
+builds on the completed Phase 2A.1 read-only discovery and the 2A.9 access design.
+The Chillstepdudes website is currently live in the Management account. It moves to
+Production, and SprintOps moves to Development, in Phase 5. Until then it's a recorded
+exception
+([D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)).
 
-### 2.2 Proposed OU hierarchy
+### 2.2 OU hierarchy (D-023)
 
-This layout is a proposal for review against the live organization inventory. It does
-not describe current account placement or policy attachments. Phase 2A.2 records the
-reviewed OU design as a new decision. Development, QA, and Production are then created
-directly into their target OUs (2A.6), after baseline SCPs pass pilot validation (2A.5).
+[D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement) accepts this
+layout. It's the target, not the current placement. On 2026-12-07 all three existing
+accounts sat directly under the root, with no OUs and no enabled policy types.
+- 2A.4 starts the [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
+  organization trail first.
+- 2A.5 creates the OUs, moves Security and Lab, and enables the SCP policy type. AWS's
+  `FullAWSAccess` stays attached, and baseline guardrails are added as deny-style SCPs.
+- 2A.7 pilots the baseline SCPs on the Sandbox OU.
+- 2A.8 creates Development, QA, and Production directly into their OUs.
+- The Management account stays at the root. SCPs and RCPs don't apply to it.
 
 ```mermaid
 flowchart TD
@@ -291,6 +301,11 @@ flowchart LR
     EVAL -. "evaluate OCSF queries" .-> ATH
     EP["Lab endpoint agents · planned"] -.-> WZ
 ```
+
+Phase 2A.4 delivers one piece of this early. A minimal organization CloudTrail trail
+records management events from all regions to a dedicated Security log bucket with
+365-day expiry ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)).
+Phase 2B extends it rather than duplicating it.
 
 Lines from Config and CloudWatch to centralized storage represent selected exports or
 deliveries. Source coverage, account enrollment, delivery and regional scope, encryption,
@@ -369,6 +384,9 @@ See [DECISIONS.md](DECISIONS.md) for full records. Summary:
 | D-017 | `terraform/wazuh-project/` consumes Security-owned ECR and S3 via required inputs. D-018 defines IAM ownership and apply order. | Accepted |
 | D-018 | The persistent Lab IAM root owns the EC2 role and instance profile. The Security artifact root grants access to the Lab role ARN. Identity → artifacts → runtime was applied in that order. | Accepted |
 | D-019 | The Wazuh EC2 instance uses a dedicated security group, has no public IP, requires IMDSv2, and has an encrypted 50 GiB `gp3` root volume. Terraform outputs were captured from Lab state. | Accepted |
-| D-020 | Six-account platform. OU design awaits discovery. | Accepted |
+| D-020 | Six-account platform. OU structure in D-023. | Accepted |
 | D-021 | Separate persistent and disposable infrastructure. | Accepted |
 | D-022 | Hybrid security with AWS-native primary production monitoring and an open integration decision. | Accepted |
+| D-023 | OU tree: Security, Sandbox, and Workloads (NonProduction, Production), with Management at the root. `FullAWSAccess` retained plus deny-style SCPs. SCP pilot on the Sandbox OU. Chillstepdudes moves from Management to Production, and SprintOps to Development. | Accepted |
+| D-024 | Keep centralized member-account root access with Security as IAM delegated administrator. The Management root user is the final break-glass. The Management IAM user is retired after the workload migrations. | Accepted |
+| D-025 | Minimal organization CloudTrail trail (management events, all regions) to a Security log bucket with 365-day expiry, recording before the first OU or policy-type change. | Accepted |

@@ -5,7 +5,11 @@ cloud engineering, security engineering, platform engineering, DevSecOps, and ar
 through work that can also support real websites, applications, and future customer-facing
 products. The repository remains `cloud-secops-lab`.
 
-**Phases 0 and 1 are complete. Phase 2A.1 — Read-only Organizational Discovery is next.**
+**Phases 0 and 1 are complete. Phase 2A is under way.** Read-only organizational discovery
+(2A.1) ran on December 7, 2026. The OU structure, root-access posture, and a minimal
+organization CloudTrail trail are now decided (2A.2:
+[D-023–D-025](docs/DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)).
+**Next is 2A.3, the IaC safety baseline.** It gates any new Phase 2A Terraform root.
 The December 3, 2026 Lab run proved private Wazuh deployment, first boot, Dashboard sign-in
 through SSM, authenticated Manager API connectivity, and runtime-only teardown. All 13
 runtime resources were removed and the persistent resources were reverified.
@@ -15,8 +19,8 @@ runtime resources were removed and the persistent resources were reverified.
 
 | Layer | Current foundation | Approved direction |
 | --- | --- | --- |
-| Accounts | Management, Security, and Lab exist. | Add Development, QA, and Production. The OU design awaits discovery and review. |
-| Governance and identity | IAM Identity Center access and scoped Phase 1 cross-account roles and grants. | Organizations and OU administration, SCPs, RCPs, IAM boundaries, delegated administration, and environment-specific deployment roles. |
+| Accounts | Management, Security, and Lab exist, directly under the organization root with no OUs yet. The Chillstepdudes website currently runs in Management as a recorded exception. | Add Development, QA, and Production into the D-023 OU structure: Security, Sandbox, and Workloads, with NonProduction and Production under Workloads. Move Chillstepdudes to Production and SprintOps to Development. |
+| Governance and identity | IAM Identity Center access, scoped Phase 1 cross-account roles and grants, and centralized member-account root access delegated to Security (D-024). No SCPs or organization trail yet. | Organizations and OU administration, SCPs, RCPs, IAM boundaries, delegated administration, and environment-specific deployment roles. |
 | Shared security infrastructure | Security owns the Packer build stack, shared AMI, three immutable ECR repositories, and S3 artifacts. The Wazuh 4.14.7 images and 14 bundle objects were verified. | Central security monitoring, logging, analytics, and selective response. |
 | Wazuh | Persistent Lab IAM identity. The private single-node runtime was validated and removed. | On-demand endpoint security, detection engineering, investigation, and experiments. |
 | AWS-native monitoring | Planned capabilities await implementation. | Continuous production monitoring with CloudTrail, GuardDuty, Security Hub, selected Config, CloudWatch, and centralized S3. Evaluate Security Lake and use Athena for on-demand analytics. |
