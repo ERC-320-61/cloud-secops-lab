@@ -5,8 +5,9 @@
 packer {
   required_plugins {
     amazon = {
+      # Pinned exactly (HCSEC-2026-64): CI's packer init must not pick up any release published after 2026-12-05; revisit when HashiCorp confirms credential rotation.
       source  = "github.com/hashicorp/amazon"
-      version = "~> 1"
+      version = "1.8.2"
     }
   }
 }

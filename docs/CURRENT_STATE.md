@@ -14,8 +14,8 @@
 | Field | Value |
 | --- | --- |
 | Last updated | 2026-12-07 |
-| Latest work | [D-026 state backends bootstrapped](#d-026-state-backends-bootstrapped-2026-12-07) in Security, Lab, and Management, with allow and deny evidence. CI is green and required on `main` (ruleset "Protect Main"). **The 2A.3 gate is met.** The bootstrap record is committed locally on `chore/2a3-bootstrap-record`. The operator pushes it. |
-| Git closeout | `main` is `921ecae`, which merged PR #4 (`feat/2a3-iac-safety-baseline`). The bootstrap record is one local commit on `chore/2a3-bootstrap-record`, branched from `921ecae`. It is not pushed yet, and no PR is open. `git pull` couldn't reach GitHub from the agent session, so `921ecae` is the last fetched `origin/main`. |
+| Latest work | [HCSEC-2026-64 response](#hcsec-2026-64-response-2026-12-07): Packer amazon plugin pinned to exactly `1.8.2`, provider lock hashes verified, and a HashiCorp version freeze in place. Before that, the [D-026 state backends were bootstrapped](#d-026-state-backends-bootstrapped-2026-12-07) in Security, Lab, and Management, with allow and deny evidence. CI is green and required on `main` (ruleset "Protect Main"). **The 2A.3 gate is met.** The bootstrap record is committed locally on `chore/2a3-bootstrap-record`. The operator pushes it. |
+| Git closeout | `main` is `921ecae`, which merged PR #4 (`feat/2a3-iac-safety-baseline`). The bootstrap record and the HCSEC-2026-64 response are two local commits on `chore/2a3-bootstrap-record`, branched from `921ecae`. It is not pushed yet, and no PR is open. `git pull` couldn't reach GitHub from the agent session, so `921ecae` is the last fetched `origin/main`. |
 | Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1 and 2A.2 complete, and the 2A.3 gate is met. 2A.3 follow-ups stay open, each separately authorized. 2A.4 is next.** |
 | Accounts | Management, Security, and Lab exist, all directly under the organization root with no OUs (verified 2026-12-07). The D-023 OU structure is decided but not created (2A.5). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
@@ -28,6 +28,36 @@ Open `F:/cloud-secops-lab` (WSL `/mnt/f/cloud-secops-lab`) and follow
 Preserve the empty Lab runtime state and pre-teardown backup, all persistent state and
 backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
 Verify branch and working-tree state before any later Git integration.
+
+### HCSEC-2026-64 response (2026-12-07)
+
+**The bulletin.**
+- HashiCorp disclosed potentially malicious activity in its CI systems. It was detected on
+  2026-12-05 and may involve build and signing credentials.
+- HashiCorp reports no evidence that published releases were compromised, and has restricted
+  new releases.
+- [HCSEC-2026-64 bulletin](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844)
+
+**What was verified.**
+- **Provider lock hashes.** The new bootstrap lock file pins `hashicorp/aws` 6.57.1. All 17 of
+  its `h1:` and `zh:` hashes are already present in the four Phase 1 lock files, which were
+  committed between 2026-09-06 and 2026-09-16 and have not changed since. The operator's
+  check with `comm` found 0 new hashes, and an agent re-check from Git history agreed.
+- **CI actions.** The workflow pins `hashicorp/setup-terraform` v4.0.1 and
+  `hashicorp/setup-packer` v3.4.0 to full commit SHAs. Those commits are dated 2026-05-12 and
+  2026-06-23, and both tags still point to them.
+- **Packer amazon plugin.** It is now pinned to exactly `1.8.2` in
+  [packer/wazuh-ami.pkr.hcl](../packer/wazuh-ami.pkr.hcl), the version recorded for the
+  validated Phase 1 build. The previous constraint `~> 1` would have let CI's `packer init`
+  pick up a release published after 2026-12-05.
+
+**Freeze until HashiCorp confirms credential rotation.**
+- no `terraform init -upgrade`
+- no new Terraform, provider, Packer, or plugin versions
+- no AMI rebuild
+
+The freeze is also listed under [Do NOT work on yet](#do-not-work-on-yet). Lifting it is a
+separate, recorded decision.
 
 ### D-026 state backends bootstrapped (2026-12-07)
 
@@ -1234,6 +1264,12 @@ CLI profiles map onto them:
 
 D-023–D-025 are decisions, not authorizations. None of the following is authorized
 until its roadmap item is reached and explicitly authorized:
+
+- **HCSEC-2026-64 freeze**, until HashiCorp confirms credential rotation
+  ([response](#hcsec-2026-64-response-2026-12-07)):
+  - no `terraform init -upgrade`
+  - no new Terraform, provider, Packer, or plugin versions
+  - no AMI rebuild
 
 - **Applying** the 2A.4 Security log-bucket root or the Management organization-trail root,
   any other CloudTrail creation, and removal of the `app-logging` trail. The 2A.3 gate is

@@ -394,6 +394,8 @@
   produced a validated AMI. If the Packer config later changes (new source options, new
   interface), re-derive: add only the specific denied action per real `AccessDenied` — never
   widen to `ssm:*` / `ec2:*` / all documents.
+- **Plugin pin (2026-12-07):** the Packer amazon plugin is pinned to exactly `1.8.2`
+  (HCSEC-2026-64). See [CURRENT_STATE](CURRENT_STATE.md#hcsec-2026-64-response-2026-12-07).
 - **Evidence:**
   [terraform/packer-build/packer-execution-role.tf](../terraform/packer-build/packer-execution-role.tf),
   [terraform/packer-build/variables.tf](../terraform/packer-build/variables.tf),
