@@ -351,7 +351,9 @@ deliver a verified off-machine state backup, the state backend and recovery desi
 baseline CI before any new Phase 2A Terraform root is applied. State migration is a
 separately authorized task. [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)
 defines the target: one versioned `cloudguard-tfstate-<account-id>` bucket per account with
-native S3 locking, created by `terraform/bootstrap/state-backend/`. [D-021](DECISIONS.md#d-021--separate-persistent-and-temporary-infrastructure)
+native S3 locking, created by `terraform/bootstrap/state-backend/`. Those buckets exist in
+Security, Lab, and Management (2026-12-07). The Phase 1 roots stay on local state until their
+separately authorized migration. [D-021](DECISIONS.md#d-021--separate-persistent-and-temporary-infrastructure)
 
 Cost controls include AWS Budgets, Cost Explorer, cost allocation tags, separate
 persistent and temporary usage views, telemetry volume checks, S3 retention and

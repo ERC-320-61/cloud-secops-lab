@@ -394,6 +394,8 @@
   produced a validated AMI. If the Packer config later changes (new source options, new
   interface), re-derive: add only the specific denied action per real `AccessDenied` — never
   widen to `ssm:*` / `ec2:*` / all documents.
+- **Plugin pin (2026-12-07):** the Packer amazon plugin is pinned to exactly `1.8.2`
+  (HCSEC-2026-64). See [CURRENT_STATE](CURRENT_STATE.md#hcsec-2026-64-response-2026-12-07).
 - **Evidence:**
   [terraform/packer-build/packer-execution-role.tf](../terraform/packer-build/packer-execution-role.tf),
   [terraform/packer-build/variables.tf](../terraform/packer-build/variables.tf),
@@ -936,8 +938,8 @@ repositories and bucket contain the verified B2/B3 artifacts.
 
 ## D-026 — Per-account Terraform state backends
 
-- **Status:** Accepted (2026-12-07). Phase 2A.3 decision. Bootstrap code is written and
-  validated in CI. Nothing is applied yet.
+- **Status:** Accepted (2026-12-07). Phase 2A.3 decision. Bootstrapped in Security, Lab, and
+  Management on 2026-12-07.
 - **Context:** The four Phase 1 roots keep local state on one workstation. Account selection
   for `packer-build` depended on a Terraform workspace. D-025 and the 2A.5 organization roots
   must not start on local state (2A.3 gate).
@@ -997,3 +999,5 @@ repositories and bucket contain the verified B2/B3 artifacts.
     [2A3-iac-safety-baseline.md](designs/2A3-iac-safety-baseline.md) and applied in a later
     authorized task.
   - Operators must keep `backend.hcl` and `backend.*.hcl` files out of Git (`.gitignore`).
+  - Bootstrapped in Security, Lab and Management on 2026-12-07; see
+    [CURRENT_STATE](CURRENT_STATE.md#d-026-state-backends-bootstrapped-2026-12-07).

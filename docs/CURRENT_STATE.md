@@ -14,12 +14,12 @@
 | Field | Value |
 | --- | --- |
 | Last updated | 2026-12-07 |
-| Latest work | [Phase 2A.3 IaC safety baseline](#phase-2a3-iac-safety-baseline-december-7) work was written: the D-026 per-account state backend decision, the bootstrap root (not applied), baseline CI, and the guard and account-settings design. The operator made an encrypted off-machine state backup. Committed locally on `feat/2a3-iac-safety-baseline`. The operator pushes it. |
-| Git closeout | GitHub `main` (`origin/main`) is `f6475fe`, which merged PR #3 (`docs/2a2-decisions`). The 2A.3 work is one local commit on `feat/2a3-iac-safety-baseline`, branched from `f6475fe`. It is not pushed yet, and no PR is open. A pre-existing, unrelated working-tree deletion of `CLAUDE.md` was left unstaged. |
-| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1 and 2A.2 complete. 2A.3 code and design delivered and awaiting review. Its AWS steps await authorization.** |
+| Latest work | [HCSEC-2026-64 response](#hcsec-2026-64-response-2026-12-07): Packer amazon plugin pinned to exactly `1.8.2`, provider lock hashes verified, and a HashiCorp version freeze in place. Before that, the [D-026 state backends were bootstrapped](#d-026-state-backends-bootstrapped-2026-12-07) in Security, Lab, and Management, with allow and deny evidence. CI is green and required on `main` (ruleset "Protect Main"). **The 2A.3 gate is met.** The bootstrap record is committed locally on `chore/2a3-bootstrap-record`. The operator pushes it. |
+| Git closeout | `main` is `921ecae`, which merged PR #4 (`feat/2a3-iac-safety-baseline`). The bootstrap record and the HCSEC-2026-64 response are two local commits on `chore/2a3-bootstrap-record`, branched from `921ecae`. It is not pushed yet, and no PR is open. `git pull` couldn't reach GitHub from the agent session, so `921ecae` is the last fetched `origin/main`. |
+| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1 and 2A.2 complete, and the 2A.3 gate is met. 2A.3 follow-ups stay open, each separately authorized. 2A.4 is next.** |
 | Accounts | Management, Security, and Lab exist, all directly under the organization root with no OUs (verified 2026-12-07). The D-023 OU structure is decided but not created (2A.5). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
-| Next task | [2A.3 review](#exact-next-logical-task): CI green on the PR, then authorize the bootstrap apply in Security and Lab. See [Do NOT work on yet](#do-not-work-on-yet). |
+| Next task | [2A.4, the minimal organization trail (D-025)](#exact-next-logical-task): a Security log-bucket root, then a Management organization-trail root, both on the new backends. Writing them is allowed. Applying them needs explicit authorization. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
@@ -28,6 +28,87 @@ Open `F:/cloud-secops-lab` (WSL `/mnt/f/cloud-secops-lab`) and follow
 Preserve the empty Lab runtime state and pre-teardown backup, all persistent state and
 backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
 Verify branch and working-tree state before any later Git integration.
+
+### HCSEC-2026-64 response (2026-12-07)
+
+**The bulletin.**
+- HashiCorp disclosed potentially malicious activity in its CI systems. It was detected on
+  2026-12-05 and may involve build and signing credentials.
+- HashiCorp reports no evidence that published releases were compromised, and has restricted
+  new releases.
+- [HCSEC-2026-64 bulletin](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844)
+
+**What was verified.**
+- **Provider lock hashes.** The new bootstrap lock file pins `hashicorp/aws` 6.57.1. All 17 of
+  its `h1:` and `zh:` hashes are already present in the four Phase 1 lock files, which were
+  committed between 2026-09-06 and 2026-09-16 and have not changed since. The operator's
+  check with `comm` found 0 new hashes, and an agent re-check from Git history agreed.
+- **CI actions.** The workflow pins `hashicorp/setup-terraform` v4.0.1 and
+  `hashicorp/setup-packer` v3.4.0 to full commit SHAs. Those commits are dated 2026-05-12 and
+  2026-06-23, and both tags still point to them.
+- **Packer amazon plugin.** It is now pinned to exactly `1.8.2` in
+  [packer/wazuh-ami.pkr.hcl](../packer/wazuh-ami.pkr.hcl), the version recorded for the
+  validated Phase 1 build. The previous constraint `~> 1` would have let CI's `packer init`
+  pick up a release published after 2026-12-05.
+
+**Freeze until HashiCorp confirms credential rotation.**
+- no `terraform init -upgrade`
+- no new Terraform, provider, Packer, or plugin versions
+- no AMI rebuild
+
+The freeze is also listed under [Do NOT work on yet](#do-not-work-on-yet). Lifting it is a
+separate, recorded decision.
+
+### D-026 state backends bootstrapped (2026-12-07)
+
+**What the operator did.**
+- Applied [terraform/bootstrap/state-backend/](../terraform/bootstrap/state-backend/README.md)
+  in Security, then Lab, then Management.
+- Each apply used a reviewed saved plan. Each plan showed "7 to add, 0 to change, 0 to destroy"
+  and was confirmed before apply, after an STS check of the target account.
+- Afterwards, each account's bootstrap state was moved into its new bucket with
+  `terraform init -migrate-state`.
+
+**Buckets.** One `cloudguard-tfstate-<ACCOUNT_ID>` bucket per account, all in `us-east-2`:
+
+| Account | ID (masked) | Verified (PT) |
+| --- | --- | --- |
+| Security | …1976 | 12:24 |
+| Lab | …1626 | 13:12 |
+| Management | …6328 | 14:37 |
+
+**Evidence, for each account.**
+- **Allow case.** `terraform plan -detailed-exitcode` returned 0, reading state from S3 under
+  the account's `AdministratorAccess` profile.
+- **State object.** `bootstrap/state-backend/terraform.tfstate` (17,735 bytes) is present.
+- **Deny case.** `s3api head-object` on the state object was refused under that account's
+  `cloudguard-readonly-*` profile. This shows the bucket policy's object-access deny works.
+
+**Local files.**
+- The local bootstrap state and saved-plan files were deleted after verification.
+- The Git-ignored `backend.security.hcl`, `backend.lab.hcl`, and `backend.management.hcl`
+  remain on the operator workstation.
+- `.env.local` was generated from the existing `~/.aws/config` SSO profiles with
+  `aws configure get sso_account_id`. It is Git-ignored, as confirmed with `git check-ignore`.
+- The provider lock file `terraform/bootstrap/state-backend/.terraform.lock.hcl` pins
+  `hashicorp/aws` 6.57.1. It came from the operator's `init` and is now committed.
+
+**CI and branch protection.**
+- All eight CI jobs are green on `main`.
+- The GitHub ruleset "Protect Main" applies to the default branch:
+  - a pull request is required, with 0 approvals
+  - the eight CI checks are required, with GitHub Actions as their source
+  - force pushes are blocked and deletion is restricted
+  - the bypass list is empty
+- Merged head branches were deleted.
+
+**Unchanged.** The SprintOps state bucket in Management was not touched (D-026).
+
+**2A.3 gate: met.** The backup is verified, the backend design and the live backends are in
+place, and CI is enforced on `main`. New Phase 2A roots may now be written against the new
+backends. Applying them still needs explicit authorization. The
+[2A.3 follow-ups](ROADMAP.md#phase-2a--multi-account-governance--identity-engineering) stay
+open as separately authorized tasks.
 
 ### Phase 2A.3 IaC safety baseline (December 7)
 
@@ -56,7 +137,8 @@ or Packer command ran.
   - the bootstrap root, with an account guard, `default_tags`, and `prevent_destroy`
   - a bucket policy built from `data.aws_caller_identity`
   - a step-by-step bootstrap and self-migration procedure
-  - Its `.terraform.lock.hcl` is generated on the first operator `init`.
+  - Its `.terraform.lock.hcl` was generated by the operator's first `init` and committed
+    with the [bootstrap record](#d-026-state-backends-bootstrapped-2026-12-07).
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml): baseline CI. It has eight jobs and
   uses no AWS credentials or secrets. All actions are SHA-pinned.
 - [scripts/check_account_ids.sh](../scripts/check_account_ids.sh): the account-ID guard.
@@ -1081,13 +1163,18 @@ These changes and checks completed the Phase 1 runtime lifecycle.
 
 ### Deferred quality gaps
 
-The four Phase 1 roots use local state. CI and state recovery are **not** optional
-maturity work. Phase 2A.3 (IaC safety baseline) must deliver all of the following before
-any new Phase 2A Terraform root is applied:
+The four Phase 1 roots still use local state. CI and state recovery are **not** optional
+maturity work. The 2A.3 gate required all of the following before any new Phase 2A
+Terraform root is applied. **The gate is met** (2026-12-07):
 - a verified off-machine state backup. **Done** (operator, 2026-12-06/07, encrypted).
-- a reviewed state backend, locking, and recovery design with a migration plan. **Written**
-  (D-026), awaiting review.
-- baseline CI with no AWS credentials. **Written.** It must run green on the PR.
+- a reviewed state backend, locking, and recovery design with a migration plan. **Done**
+  (D-026). The backends are live in Security, Lab, and Management.
+- baseline CI with no AWS credentials. **Done.** All eight jobs are green and required on
+  `main`.
+
+Still open as 2A.3 follow-ups: Phase 1 state migration, the recovery drill, the Phase 1
+guard and `prevent_destroy` code changes, the Packer tag conditions, the account settings,
+and checkov enforcing mode.
 
 The Phase 1 runtime remains single-AZ by design. Artifact versioning and pruning remain
 open until a retention decision.
@@ -1117,7 +1204,7 @@ confirmed that all images and objects survived. Whether to prune older versions 
 | `OrganizationAccountAccessRole` posture (keep with conditions, or remove) and member-account root credential state | 2A.6, before 2A.8 provisioning (D-024) |
 | Workforce access and recovery, SCP baseline content, RCP scope, IAM boundaries (including for permission sets) and deployment trust | 2A.7 and 2A.9–2A.13 |
 | Keep or delete the stopped `app-logging` trail's 0.6 MB of 2024 logs, then retire its KMS key (about $1/month) and log group | 2A.4 (D-025). The [inventory](#management-workload-inventory-2026-12-07) has the facts. |
-| Authorize the D-026 bootstrap apply (Security, then Lab, then Management) and each Phase 1 state migration | 2A.3 review. Decided in D-026, and the code is in the repository. Each apply and migration needs separate authorization. The four Phase 1 roots stay on local state until then. |
+| Authorize each Phase 1 state migration (one root at a time) and the recovery drill | 2A.3 follow-up. The D-026 backends are live in Security, Lab, and Management (2026-12-07). Each migration needs separate authorization. The four Phase 1 roots stay on local state until then. |
 | Packer execution role breadth: EC2 actions and image or snapshot attribute permissions on all resources | 2A.3 design of tag conditions and snapshot block-public-access (image block-public-access is already on). See D-013. Code and settings changes need separate authorization. |
 | Cost alert thresholds and allocation tags, approved cost envelope, preventive SCPs | 2A.14 and 2B. Charter amounts are provisional. The operator reads the billing baseline in the Billing console. |
 | Service enrollment and regional scope, central log access, encryption and retention | 2B design |
@@ -1128,33 +1215,40 @@ confirmed that all images and objects survived. Whether to prune older versions 
 
 ## Exact next logical task
 
-**2A.3 review: get CI green on the PR, then authorize the bootstrap apply in Security and Lab.**
+**2A.4 — minimal organization trail ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)).**
+The 2A.3 gate is met, so this is the first Phase 2A work on the new state backends. It is
+two Terraform roots, written and applied in this order:
 
-1. **Review and CI.**
-   - The operator pushes `feat/2a3-iac-safety-baseline` and opens the PR.
-   - All eight CI jobs must pass. The `terraform validate`, `packer validate`, and Python
-     jobs run for the first time there.
-   - Fix any CI-only failure in the same PR.
-   - Review D-026, the bootstrap root, the
-     [design](designs/2A3-iac-safety-baseline.md), and the
-     [checkov triage](designs/checkov-baseline.md).
-2. **Bootstrap apply (separately authorized, AWS change).**
-   - Apply `terraform/bootstrap/state-backend/` in Security, then Lab, following its
-     [README](../terraform/bootstrap/state-backend/README.md).
-   - Record each bucket, self-migration, and no-change plan here.
-   - Commit the generated `.terraform.lock.hcl`.
-3. **Then, each separately authorized:**
-   - migrate the Phase 1 state one root at a time, with the account guards, `backend.tf`,
-     and `prevent_destroy` from the design
-   - the recovery drill on Lab `wazuh-project`
-   - the Packer tag-condition change and its test build
-   - the account settings
-   - checkov enforcing mode
-   - the Management bootstrap, which must exist before 2A.4
+1. **Security log-bucket root.** The trail's destination bucket in Security, with the
+   bucket policy the organization trail needs. State goes to the Security
+   `cloudguard-tfstate-<ACCOUNT_ID>` bucket, through a Git-ignored `backend.security.hcl`
+   for this root.
+2. **Management organization-trail root.** The organization trail in Management, delivering
+   to the Security bucket. State goes to the Management state bucket. Its inputs come only
+   from the log-bucket root, which is applied first (D-018).
 
-After 2A.3, the next item is 2A.4, the minimal organization trail (D-025). It is the first
-Terraform root on the new backend, and it must be recording before 2A.5 creates any OU or
-enables any policy type.
+Prerequisites and rules:
+- Writing both roots is allowed now. Each `terraform apply` needs explicit operator
+  authorization.
+- Each root follows the 2A.3 patterns:
+  - `backend "s3" {}` with `use_lockfile`, and `required_version >= 1.10`
+  - an `expected_account_id` variable with `allowed_account_ids`
+  - `prevent_destroy` on the log bucket
+  - a committed `.terraform.lock.hcl`
+- Verify the trail is recording before 2A.5 creates any OU or enables any policy type.
+- Retiring the stopped `app-logging` trail and its bucket, KMS key, and log group is a later
+  2A.4 step. It needs its own authorization (see
+  [Open decisions](#open-decisions--open-questions)).
+
+2A.3 follow-ups stay open. Each one is separately authorized and none blocks 2A.4:
+- Phase 1 state migration, one root at a time, after a fresh encrypted backup. It brings in
+  the account guards, `backend.tf`, `prevent_destroy`, and the empty default security group
+  from the [design](designs/2A3-iac-safety-baseline.md) and the
+  [checkov triage](designs/checkov-baseline.md).
+- the recovery drill on Lab `wazuh-project`
+- the Packer tag-condition change and its test build
+- the account settings
+- checkov enforcing mode
 
 IAM Identity Center has four permission sets (verified 2026-12-07). The eight documented
 CLI profiles map onto them:
@@ -1171,8 +1265,16 @@ CLI profiles map onto them:
 D-023–D-025 are decisions, not authorizations. None of the following is authorized
 until its roadmap item is reached and explicitly authorized:
 
-- Organization trail, log bucket, or any other CloudTrail creation, and removal of the
-  `app-logging` trail. Wait for 2A.4, after the 2A.3 gate.
+- **HCSEC-2026-64 freeze**, until HashiCorp confirms credential rotation
+  ([response](#hcsec-2026-64-response-2026-12-07)):
+  - no `terraform init -upgrade`
+  - no new Terraform, provider, Packer, or plugin versions
+  - no AMI rebuild
+
+- **Applying** the 2A.4 Security log-bucket root or the Management organization-trail root,
+  any other CloudTrail creation, and removal of the `app-logging` trail. The 2A.3 gate is
+  met, so **writing** both 2A.4 roots is allowed now. Each apply needs explicit
+  authorization.
 - OU creation, account moves, and enabling the SCP or any other policy type. Wait for
   2A.5, after the trail is recording.
 - SCP, RCP, or any other organization policy creation or attachment. Wait for 2A.7 and
@@ -1188,13 +1290,19 @@ until its roadmap item is reached and explicitly authorized:
 - Enrolling or enabling GuardDuty, Security Hub, Config, Security Lake, or other security
   services (Phase 2B).
 - Migrating the Chillstepdudes or SprintOps workloads (Phase 5).
-- Terraform `apply` or `destroy`, including the D-026 bootstrap apply, state migration,
-  Packer builds, and ECR or S3 publishing.
+- Terraform `apply` or `destroy`, including the D-026 bootstrap in Development, QA, and
+  Production (2A.8), Phase 1 state migration, the recovery drill, Packer builds, and ECR or
+  S3 publishing.
 - Any other AWS mutation.
 
 ### Latest documentation milestone
 
-The latest milestone is the [Phase 2A.2 decisions](#phase-2a2-decisions-december-7). Before
+The latest milestone is the [D-026 bootstrap record](#d-026-state-backends-bootstrapped-2026-12-07)
+(2026-12-07), which closed the 2A.3 gate. It updated `README.md`, `AGENTS.md`,
+`docs/{CURRENT_STATE,ROADMAP,DECISIONS,ARCHITECTURE}.md`, the
+[2A.3 design](designs/2A3-iac-safety-baseline.md), and the bootstrap README. Before it came
+the [Phase 2A.3 IaC safety baseline](#phase-2a3-iac-safety-baseline-december-7) and the
+[Phase 2A.2 decisions](#phase-2a2-decisions-december-7). Before
 that came the [December 6 charter alignment pass](#december-6-charter-alignment-pass). The earlier
 December 6 scope rewrite updated `README.md`, `AGENTS.md`, and
 `docs/{PROJECT_CHARTER,ARCHITECTURE,CURRENT_STATE,ROADMAP,DECISIONS,RUNBOOK}.md`.
@@ -1271,8 +1379,9 @@ logic and an old Wazuh version and must not be copied wholesale.
 - **Four Phase 1 Terraform roots plus the D-026 bootstrap root** (D-008 → D-012 → D-016 →
   D-018 → D-026). Each split is justified by a materially different lifecycle, and for
   `wazuh-artifacts/` and `wazuh-runtime-identity/`, by cross-account ownership. The bootstrap
-  root runs once per account. Don't add others speculatively. 2A.4 adds the organization-trail
-  root as the first root on the new backend.
+  root runs once per account and is applied in Security, Lab, and Management. Don't add
+  others speculatively. 2A.4 adds two roots on the new backends: a Security log-bucket root,
+  then a Management organization-trail root.
 - **PB-4 / D-013 + D-015:** the execution-role policy is derived from the *current*
   `amazon-ebs` config, which now includes `ami_users` / `snapshot_users` → it grants
   `ec2:ModifyImageAttribute` / `ec2:ModifySnapshotAttribute` scoped to this region's
