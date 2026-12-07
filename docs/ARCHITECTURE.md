@@ -21,7 +21,7 @@ account), [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identit
 layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Packer build
 ([packer/](../packer/)).
 
-> **Account model (D-014).** The persistent Packer build stack is live in Security
+> **Phase 1 account foundation (historical D-014).** The persistent Packer build stack is live in Security
 > (`security` workspace), and the private golden AMI `ami-0c65176e77736e736` is available
 > to Lab in `us-east-2`. Management's legacy Packer stack was retired on November 22, 2026.
 > The historical AMI and snapshot remain in Management. The persistent Lab IAM identity,
@@ -34,7 +34,7 @@ layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Pa
 
 | Component | State | Evidence |
 | --- | --- | --- |
-| AWS account model | **Accepted and deployed (D-014)** | Security owns build and artifacts. Lab owns the runtime and runtime identity. The Management build stack was retired. |
+| Existing AWS accounts | **Management, Security, and Lab** | Security owns build and artifacts. Lab owns the runtime and runtime identity. The Management build stack was retired. |
 | Region `us-east-2` | **Current** | `var.aws_region` default in [variables.tf](../terraform/wazuh-project/variables.tf); Packer default in [variables.pkr.hcl](../packer/variables.pkr.hcl) |
 | VPC `10.0.0.0/16` (DNS support + hostnames) | **Deployed and removed in Lab** | `aws_vpc.secops_lab_vpc` in [networking.tf](../terraform/wazuh-project/networking.tf) |
 | One private subnet `10.0.1.0/24` (`us-east-2a`) | **Deployed and removed in Lab** | `aws_subnet.private_1` in [networking.tf](../terraform/wazuh-project/networking.tf) |
@@ -74,7 +74,7 @@ layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Pa
 | Packer source wired to the build network via **fail-closed** `Project`+`Purpose`+`Name` filters (no `most_free`/`random`), `assume_role`, SSM interface, IMDSv2, explicit public IP | **Validated** | [packer/wazuh-ami.pkr.hcl](../packer/wazuh-ami.pkr.hcl) — a build selected the network, tunnelled over SSM (`AWS-StartPortForwardingSession`), baked, and produced a validated AMI |
 | NAT Gateway in the build network | **Not present (by design)** | IGW only; egress is public, no hourly NAT charge |
 
-### 1.2 Current foundation diagram
+### 1.2 Validated Phase 1 runtime and persistent dependencies
 
 ```mermaid
 flowchart TB
@@ -84,20 +84,20 @@ flowchart TB
         SSM["AWS Systems Manager<br/>Session Manager / port forwarding<br/>(Current)"]
         IDENT["EC2 role + instance profile (live verified)<br/>terraform/wazuh-runtime-identity/ (D-018)<br/>PERSISTENT — applied before wazuh-artifacts"]
 
-        subgraph VPC["VPC 10.0.0.0/16 (Current)"]
-            RT["Private route table<br/>no IGW, no NAT (Current)"]
-            S3E["S3 gateway endpoint (Current)"]
-            IE["Interface endpoints (Current)<br/>ssm, ssmmessages, ec2messages<br/>ecr.api, ecr.dkr"]
+        subgraph VPC["Disposable VPC 10.0.0.0/16 (removed)"]
+            RT["Private route table<br/>no IGW, no NAT"]
+            S3E["S3 gateway endpoint"]
+            IE["Interface endpoints<br/>ssm, ssmmessages, ec2messages<br/>ecr.api, ecr.dkr"]
 
-            subgraph SUB["Private subnet 10.0.1.0/24 (Current)"]
-                EC2["Wazuh EC2 - c5a.xlarge (Partial, hardened D-019)<br/>dedicated SG (zero ingress) + IMDSv2 + encrypted gp3 root vol<br/>uses IDENT's instance profile by name<br/>user-data: install-wazuh.sh.tftpl"]
+            subgraph SUB["Private subnet 10.0.1.0/24"]
+                EC2["Wazuh EC2 - c5a.xlarge (validated, removed)<br/>dedicated SG (zero ingress) + IMDSv2 + encrypted gp3 root vol<br/>uses IDENT's instance profile by name<br/>user-data: install-wazuh.sh.tftpl"]
             end
         end
     end
 
     subgraph SECACC["Security account - us-east-2 (D-016)"]
         ECR["ECR repos (4.14.7 published and verified)<br/>wazuh-manager / wazuh-indexer / wazuh-dashboard<br/>owner: Security"]
-        S3B["S3 artifact bucket (14 objects verified)<br/>cloud-secops-lab-artifacts-641328361976<br/>owner: Security"]
+        S3B["S3 artifact bucket (14 objects verified)<br/>cloud-secops-lab-artifacts-#lt;SECURITY_ACCOUNT_ID#gt;<br/>owner: Security"]
     end
 
     Analyst --> SSM --> EC2
@@ -189,129 +189,158 @@ wildcard, no copy into Lab.
 
 ---
 
-## 2. Target architecture
+## 2. Approved target architecture
 
-Everything in this section is **Planned** unless a box is explicitly marked otherwise.
+### 2.1 Six-account model
 
-### 2.1 Account model (Accepted, D-014)
+[D-020](DECISIONS.md#d-020--adopt-the-six-account-cloudguard-platform) expands the
+Phase 1 account foundation. Development, QA, and Production are approved target accounts
+awaiting provisioning.
 
-> Migration steps 1–9 were exercised. Dashboard access and authenticated Manager API
-> connectivity passed. The disposable runtime was removed, and post-teardown checks
-> verified Security and the permanent Lab identity.
-
-```mermaid
-flowchart TB
-    subgraph MGMT["Management account"]
-        ORG["AWS Organizations · IAM Identity Center<br/>billing / cost / governance"]
-        LEG["Retained historical AMI and snapshot"]
-    end
-
-    subgraph SEC["Security account"]
-        PB["Persistent Packer build network + execution role<br/>(D-012 / D-013 — live verified)"]
-        GAMI["Golden Wazuh base AMI — OWNER<br/>(AMI available, live verified)"]
-        ART["Persistent Wazuh artifact layer<br/>ECR + S3 + cross-account policies<br/>B2/B3 published and verified (D-016/D-018)"]
-        NATIVE["CloudTrail, Security Hub, GuardDuty,<br/>selected Config + CloudWatch (Planned)"]
-        PIPE["EventBridge, Firehose, SQS,<br/>Step Functions, Lambda, SNS (Planned)"]
-        LOG["Central security / logging storage (Planned)"]
-    end
-
-    subgraph LAB["Lab account"]
-        IDENT["Persistent EC2 IAM identity<br/>(terraform/wazuh-runtime-identity/, D-018 — live verified)<br/>applied BEFORE Security's grant"]
-        RT["Disposable Wazuh runtime<br/>(terraform/wazuh-project/, D-006 — validated and removed)"]
-        HOSTS["Windows + Linux test hosts · Wazuh agents<br/>security test scenarios (Planned)"]
-        SPRINT["SprintOps Tracker dev/test (Planned)"]
-    end
-
-    ORG --> SEC
-    ORG --> LAB
-    IDENT -->|"role ARN (required var, one-directional)"| ART
-    IDENT -->|"instance profile"| RT
-    GAMI -.->|"private launch share to Lab (D-015), live verified"| RT
-    ART -.->|"images (ECR) + config (S3), cross-account — granted unconditionally once ART is applied (D-018)"| RT
-    HOSTS -->|"agent telemetry"| RT
-    NATIVE --> PIPE
-    PIPE --> RT
-    NATIVE --> LOG
-```
-
-Logical responsibilities:
-
-| Account | Responsibility | Access (IAM Identity Center) |
+| Account | Responsibility | State |
 | --- | --- | --- |
-| Management | AWS Organizations, IAM Identity Center, billing / cost / governance. No normal workload or security tooling after migration. | `cloudguard-admin` → AdministratorAccess |
-| Security | Persistent Packer build infrastructure + execution role; **golden AMI owner**; persistent Wazuh ECR/S3 artifact layer; future centralized security tooling (AWS-native detection, ingestion + response pipelines, central logging, security VPC). | `security-admin` → AdministratorAccess · `security` → `CloudGuardOperator` |
-| Lab | Disposable Wazuh runtime; security-test workloads and Wazuh agents; SprintOps Tracker dev/test. | `lab-admin` → AdministratorAccess · `lab` → `LabOperator` |
+| Management | AWS Organizations, organizational governance, billing, IAM Identity Center | Existing |
+| Security | Centralized security monitoring, logging, analytics, response automation, shared security artifacts | Existing account. Central services are planned. |
+| Lab | Isolated research, Wazuh, experimental infrastructure, controlled security testing | Existing account. Runtime validated and removed. |
+| Development | Application and infrastructure development | Approved target |
+| QA | Functional and integration testing, security validation, release qualification | Approved target |
+| Production | Live websites, applications, customer-facing services | Approved target |
 
-### 2.2 Target findings ingestion
+Phase 1 profiles and permission sets remain documented in the
+[Runbook](RUNBOOK.md#0-prerequisites). The future workforce and deployment access matrix
+depends on Phase 2A.1 read-only discovery and the 2A.7 access design.
+
+### 2.2 Proposed OU hierarchy
+
+This layout is a proposal for review against the live organization inventory. It does
+not describe current account placement or policy attachments. Phase 2A.2 records the
+reviewed OU design as a new decision. Development, QA, and Production are then created
+directly into their target OUs (2A.6), after baseline SCPs pass pilot validation (2A.5).
+
+```mermaid
+flowchart TD
+    ROOT["AWS Organizations root"] --> M["Management account · existing"]
+    ROOT --> SECOU["Security OU"]
+    SECOU --> S["Security account · existing"]
+    ROOT --> SBOU["Sandbox OU"]
+    SBOU --> L["Lab account · existing"]
+    ROOT --> WOU["Workloads OU"]
+    WOU --> NPOU["NonProduction OU"]
+    NPOU --> D["Development account · target"]
+    NPOU --> Q["QA account · target"]
+    WOU --> POU["Production OU"]
+    POU --> P["Production account · target"]
+```
+
+### 2.3 Governance and identity controls
+
+| Control | Responsibility and limits |
+| --- | --- |
+| SCP | Sets the maximum available permissions for principals in member accounts in scope, including member-account root users. It grants no permissions and does not restrict Management account principals or service-linked roles. |
+| RCP | Sets a resource-side ceiling for supported services and actions in member accounts in scope, including access by external principals. It grants no permissions. Management account resources and calls made by service-linked roles are outside its scope. |
+| IAM permissions boundary | Caps what identity policies can grant to an individual IAM user or role. It grants no permissions and is not an organization-wide or resource perimeter. Some same-account resource policy grants made directly to a user or role session are unaffected by implicit boundary denies. Applicable explicit denies still take precedence. |
+| Identity-based IAM policy | Grants or denies actions for the identity it is attached to, subject to applicable controls. |
+| Resource-based IAM policy | Grants or denies named principals access to a resource. Service support and the principal type affect evaluation. |
+| IAM role trust policy and STS | The trust policy is a resource-based policy on the role that defines who may assume it and under which conditions. Cross-account role assumption requires authorization on both sides. STS issues temporary credentials and the resulting session is constrained by role permissions and applicable policy controls. |
+| IAM Identity Center | Permission sets define workforce access in assigned accounts. Review the assignments, role scope, and operator versus administrator separation. |
+
+[AWS SCP evaluation](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps_evaluation.html) · [AWS RCPs](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html) · [AWS IAM policy evaluation](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic_policy-eval-reqcontext.html) · [AWS permissions boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
+
+Delegated IAM administration should constrain role paths, approved policies and trust,
+required boundaries, and `iam:PassRole` targets. Protect boundary policies themselves
+and test changes that could widen access. Use IAM Access Analyzer for policy validation
+and external-access review. Separate human and deployment identities and scope STS trust
+by caller and intended account. Review delegated administrators for AWS services
+separately from IAM administration rights.
+
+**Future authorization validation.** Use isolated test accounts or OUs and owned test
+resources. Record the principal, target, action, applicable policy versions, expected
+and observed result, and audit evidence. Review policies before attachment, verify
+recovery access in the pilot, and retain a reviewed rollback path.
+
+| Control | Expected allow | Expected deny |
+| --- | --- | --- |
+| SCP | Workload role can use an approved service or region with an IAM grant. | The same role cannot run the blocked action even with an IAM allow. |
+| RCP | Authorized principal can read a test object under a supported resource policy and RCP. | Owned test principal outside the allowed organization cannot access the protected test object despite a test resource policy grant. |
+| Boundary and delegated IAM | Delegate creates a scoped test role with the required boundary. An allowed action in the role succeeds. | Creating the role without the boundary, removing it, editing its policy to widen the ceiling, passing an unapproved role, and using a permission outside the boundary fail. |
+| Identity Center and STS trust | Assigned user can reach the intended account. Approved deployment identity can assume the intended role. | Unassigned user, unapproved caller, and Development identity targeting Production are denied. |
+
+### 2.4 Planned security data and response paths
 
 ```mermaid
 flowchart LR
-    SH["Security Hub<br/>(Planned - authoritative)"] --> EB["EventBridge rule<br/>(Planned)"]
-    EB --> FH["Firehose delivery stream<br/>(Planned)"]
-    FH --> S3F["S3 findings bucket<br/>(Planned)"]
-    S3F --> SQSq["SQS queue<br/>(Planned)"]
-    SQSq --> WZ["Wazuh ingestion<br/>(Planned integration)<br/>analyst investigation surface"]
-```
-
-Purpose: give analysts AWS findings inside Wazuh **without** making Wazuh authoritative for
-those findings. Security Hub remains the system of record — see [DECISIONS.md](DECISIONS.md)
-D-003.
-
-### 2.3 Target selective automated response
-
-```mermaid
-flowchart LR
-    SRC["Security Hub / EventBridge<br/>(Planned)"] --> QUAL["Finding qualification / filter<br/>(Planned)<br/>match a small set of actionable finding types"]
-    QUAL -->|"selected findings only"| SFN["Step Functions workflow<br/>(Planned)"]
-    SFN --> LAM["Lambda remediation actions<br/>(Planned)"]
-    SFN --> SNSn["SNS notifications / approvals<br/>(Planned)"]
-    QUAL -->|"everything else"| NOOP["No automated action<br/>(analyst handles in Wazuh / Security Hub)"]
-```
-
-Response is **selective** by design — see [DECISIONS.md](DECISIONS.md) D-004.
-
-### 2.4 Target end-state (conceptual)
-
-> All boxes **Planned** unless noted. Account placement follows the accepted
-> Management / Security / Lab model (D-014); the detection/ingestion/response tooling shown
-> here is not built yet.
->
-> Note the finding paths: **CloudTrail feeds central logging / investigation**, not Security
-> Hub directly. **GuardDuty** (and other supported finding integrations) feed Security Hub.
-> Security Hub stays authoritative for AWS-native findings (D-003) and is the source for both
-> the Wazuh ingestion pipeline and the selective-response pipeline.
-
-```mermaid
-flowchart TB
-    subgraph LABX["Lab account (D-014)"]
-        HOSTS["Windows + Linux hosts<br/>Wazuh agents (Planned)"]
-        WZX["Disposable Wazuh runtime<br/>Phase 1: private networking + SSM validated"]
+    A["Enrolled member accounts · planned sources"] --> CT["CloudTrail"]
+    A --> GD["GuardDuty"]
+    A --> CFG["Selected Config and CloudWatch"]
+    P["Production websites · target"] --> EDGE["CloudFront and AWS WAF logs"]
+    subgraph S["Central security capabilities · planned"]
+        CT --> LOG["Encrypted central S3 logs"]
+        CFG --> LOG
+        EDGE --> LOG
+        GD --> SH["Security Hub · authoritative AWS findings"]
+        LOG --> ATH["Athena · on-demand investigation"]
+        SH --> EB["EventBridge · finding filters"]
+        EB --> SF["Step Functions · authorization and workflow"]
+        SF --> ACT["Scoped Lambda actions"]
+        SF --> SNS["SNS notifications"]
+        SH -. "evaluate source coverage" .-> EVAL["Security Lake feasibility · proposed"]
     end
-    subgraph SECX["Security account (D-014)"]
-        GAMIX["Golden AMI owner + persistent ECR/S3 (D-015/D-016)"]
-        CT["CloudTrail (Planned)"]
-        GD["GuardDuty (Planned)"]
-        INTEG["Other supported finding<br/>integrations (Planned)"]
-        SHX["Security Hub (Planned)<br/>authoritative for AWS-native findings"]
-        INGEST["Ingestion pipeline (Planned)<br/>EventBridge -> Firehose -> S3 -> SQS"]
-        RESP["Selective response pipeline (Planned)<br/>EventBridge -> qualify -> Step Functions -> Lambda / SNS"]
-        LOGX["Central logging / investigation storage (Planned)"]
-    end
-
-    GAMIX -.->|"AMI + images + config"| WZX
-    HOSTS -->|"agent telemetry"| WZX
-    CT --> LOGX
-    GD --> SHX
-    INTEG --> SHX
-    SHX --> INGEST --> WZX
-    SHX --> RESP
-    RESP -->|"action outcomes / notifications"| WZX
-    LOGX -.->|"investigation queries"| WZX
+    EB -. "baseline candidate" .-> PIPE["Firehose → S3 → SQS"]
+    PIPE -. "candidate ingestion" .-> WZ["Lab Wazuh · on demand"]
+    EVAL -. "evaluate subscriber and parser" .-> WZ
+    EVAL -. "evaluate OCSF queries" .-> ATH
+    EP["Lab endpoint agents · planned"] -.-> WZ
 ```
 
-> Whether the analyst-facing Wazuh platform stays a per-session Lab runtime or later becomes
-> persistent in Security (once it consumes ingested findings continuously) is a **later
-> decision**, out of scope for D-014. Phase 1 places it in Lab as the disposable runtime.
+Lines from Config and CloudWatch to centralized storage represent selected exports or
+deliveries. Source coverage, account enrollment, delivery and regional scope, encryption,
+log access, and retention require Phase 2B design and validation. The persistent S3 log
+destination is separate in purpose from the existing Wazuh configuration bucket.
+
+Phase 3 compares two approaches before selecting a data path. D-003 remains in force
+for findings authority. OCSF (Open Cybersecurity Schema Framework) is used where it
+fits the selected sources and consumers.
+
+| Approach | What to evaluate |
+| --- | --- |
+| Established design — Security Hub → EventBridge → Firehose → S3 → SQS → Wazuh | Controls event filtering and the payload delivered to analysts. Validate permissions, payload schema, retention, retry and dead-letter behavior, deduplication, replay, and operation while the Lab runtime is offline. |
+| Security Lake feasibility | Assess available source and regional coverage, including the Security Hub CSPM findings feed, OCSF and Parquet compatibility, S3 storage, Athena access through Lake Formation, subscriber notifications, and any Wazuh parser or bridge. Check gaps against the baseline and quantify duplicate ingestion, storage, query, and operating costs. |
+
+Record latency, source coverage, recovery behavior, investigation usability, and costs
+for each candidate. Keep Security Lake unselected until review. A dedicated OpenSearch
+deployment requires a documented requirement Athena and existing tools cannot meet.
+[AWS Security Lake sources](https://docs.aws.amazon.com/security-lake/latest/userguide/source-management.html) · [Security Hub CSPM source](https://docs.aws.amazon.com/security-lake/latest/userguide/security-hub-findings.html) · [Subscriber options](https://docs.aws.amazon.com/security-lake/latest/userguide/subscriber-management.html)
+
+Phase 4 filters for a small set of actionable findings before invoking Step Functions.
+Require explicit production
+authorization, narrowly scoped action and resource permissions, an auditable decision
+and outcome, and validation in Lab or QA before production use. Record the expected
+no-action path and recovery behavior. Keep the response trigger and transport decision
+independent of the analytics store.
+
+### 2.5 Workloads, state, and lifecycle
+
+Development → QA → Production promotion will use IaC, automated tests, GitHub Actions
+OIDC, scoped deployment roles per environment, release approval, and rollback. Limit
+initial production to two relatively low-traffic websites comparable to Chillstepdudes.
+The workload architecture, release gates, and recovery objectives are open. Public
+website entry points and private administrative access serve different functions.
+
+Persistent ownership covers Organizations and OU configuration, identity and governance,
+shared build and artifact infrastructure, central logs and retained data, required
+production monitoring, and production workloads. Wazuh runtime and test systems in
+Lab are disposable. Development and QA deployments can be temporary where practical.
+Maintain independent account, role, and state scope for the Lab runtime teardown. Preserve
+the Phase 1 roots, local state, and apply order. Phase 2A.3 (IaC safety baseline) must
+deliver a verified off-machine state backup, the state backend and recovery design, and
+baseline CI before any new Phase 2A Terraform root is applied. State migration is a
+separately authorized task. [D-021](DECISIONS.md#d-021--separate-persistent-and-temporary-infrastructure)
+
+Cost controls include AWS Budgets, Cost Explorer, cost allocation tags, separate
+persistent and temporary usage views, telemetry volume checks, S3 retention and
+lifecycle controls, Athena workgroup query limits, and scoped preventive SCPs where
+appropriate. Track costs by environment and prefer on-demand services where feasible.
+[Cost philosophy](PROJECT_CHARTER.md#9-cost-philosophy)
 
 ---
 
@@ -326,17 +355,20 @@ See [DECISIONS.md](DECISIONS.md) for full records. Summary:
 | D-003 | AWS Security Hub is authoritative for AWS-native findings; Wazuh is analyst/investigation only. | Accepted |
 | D-004 | Automated response is selective, not universal. | Accepted |
 | D-005 | Public Wazuh dashboard (ALB/ACM) deferred; SSM port forwarding is the access path. | Accepted |
-| D-006 | Temporary environment lifecycle: deploy → test → validate → document → destroy. | Accepted |
+| D-006 | Temporary lifecycle remains applicable to the Lab runtime. | Platform-wide scope superseded by D-021 |
 | D-007 | Multi-account transition point (was open). | Superseded by D-014 |
 | D-008 | Keep implementation minimal and maintainable; avoid unnecessary abstractions. | Accepted |
-| D-009 | Wazuh delivery via private ECR + S3 config, no runtime internet dependency (implementation incomplete). | Accepted |
+| D-009 | Wazuh delivery via private ECR + S3 config without a runtime internet dependency. Validated in Lab. | Accepted |
 | D-010 | Artifact bucket encryption — SSE-S3 at rest + enforced TLS in transit for Phase 1; SSE-KMS (CMK) deferred. | Accepted |
 | D-011 | Custom AMI = stable host prerequisites only; runtime layer owns Wazuh deployment state (version, images, config, certs). | Accepted |
 | D-012 | Persistent dedicated Packer build network (own Terraform root); ephemeral builder with explicit public egress, no public admin ingress, SSM Session Manager management, IMDSv2; deterministic fail-closed resource selection. **PB-1 COMPLETE** — applied + build-validated. | Accepted |
-| D-013 | Least-privilege IAM identity for running Packer: `cloud-secops-lab-packer-execution-role` trusted only by the `CloudGuardOperator` IAM Identity Center role (resilient `ArnLike` pattern), assumed by Packer; separate from the builder instance role; bootstrap apply via `AdministratorAccess`. **PB-4 COMPLETE** — applied + build-validated (in Management). | Accepted |
-| D-014 | Adopt the three-account model (Management / Security / Lab) with named permission sets. Terraform stays account-agnostic. Supersedes D-007. Migration steps 1–9 are complete, including runtime-only teardown. | Accepted |
+| D-013 | Least-privilege IAM identity for running Packer: `cloud-secops-lab-packer-execution-role` trusted only by the `CloudGuardOperator` IAM Identity Center role (resilient `ArnLike` pattern), assumed by Packer; separate from the builder instance role; bootstrap apply via `AdministratorAccess`. **PB-4 COMPLETE** — first build-validated in Management, then applied and used for the Security-owned AMI build. Its image and snapshot attribute permissions are broader than the share requires (see D-013). | Accepted |
+| D-014 | Three-account Phase 1 foundation and access model. Migration steps 1–9 are complete. | Target model superseded by D-020 |
 | D-015 | Golden AMI owned by Security, privately shared to Lab with explicit AMI and snapshot grants (`ami_users` / `snapshot_users` = required `var.lab_account_id`); never public, no wildcard, no copy; unencrypted boot volume so no KMS today (CMK deferred if encryption is added). Exercised, operator-reported. | Accepted |
 | D-016 | Persistent Wazuh artifact layer (ECR + S3) is its own Terraform root `terraform/wazuh-artifacts/` in the Security account; SSE-S3 + TLS-deny bucket policy. Applied and verified. | Accepted |
 | D-017 | `terraform/wazuh-project/` consumes Security-owned ECR and S3 via required inputs. D-018 defines IAM ownership and apply order. | Accepted |
 | D-018 | The persistent Lab IAM root owns the EC2 role and instance profile. The Security artifact root grants access to the Lab role ARN. Identity → artifacts → runtime was applied in that order. | Accepted |
 | D-019 | The Wazuh EC2 instance uses a dedicated security group, has no public IP, requires IMDSv2, and has an encrypted 50 GiB `gp3` root volume. Terraform outputs were captured from Lab state. | Accepted |
+| D-020 | Six-account platform. OU design awaits discovery. | Accepted |
+| D-021 | Separate persistent and disposable infrastructure. | Accepted |
+| D-022 | Hybrid security with AWS-native primary production monitoring and an open integration decision. | Accepted |

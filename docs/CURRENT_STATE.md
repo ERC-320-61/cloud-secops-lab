@@ -13,28 +13,88 @@
 
 | Field | Value |
 | --- | --- |
-| Last updated | 2026-12-03 |
-| Updated by | **Phase 1 Git closeout.** Records the first-boot reliability changes, successful Lab lifecycle, and persistent-resource verification for feature-branch review. |
-| Active branch | `feat/multi-account-cloudguard` (not merged) |
-| Default branch | `main` |
-| Recent milestones | Lab deploy, validation, and runtime-only teardown verified · B2/B3 consumed from Lab and reverified in Security after teardown · Lab identity and Security build stack preserved |
-| Current phase | **Phase 1 — Private Wazuh Platform closed.** Phase 2 is planned. |
-| Phase status | **COMPLETE.** Lab deployment, end-to-end validation, runtime-only teardown, and persistent-resource checks passed on December 3, 2026. |
-| Validation status | **Lab:** no runtime remains, the permanent IAM identity is intact, and end-to-end checks passed before teardown. **Security:** Packer, AMI and snapshot, three ECR digests, and 14 S3 checksums match the pre-teardown baseline. **Management:** retained rollback AMI and snapshot reverified live. |
+| Last updated | 2026-12-06 |
+| Latest work | December 6 documentation work: the scope rewrite, the [account ID cleanup](#december-6-account-id-cleanup-in-documentation), and the [charter alignment pass](#december-6-charter-alignment-pass). All three are uncommitted. |
+| Git closeout | GitHub `main` (`origin/main`) is `2116363`, which merged [PR #1](https://github.com/ERC-320-61/cloud-secops-lab/pull/1) (`41a4ac1`) on December 3, 2026 (Pacific time). This checkout is on `feat/multi-account-cloudguard` at `41a4ac1`, in sync with its remote branch, with uncommitted documentation changes. Local `main` is still `8e5e72d`, five commits behind `origin/main`, and was not moved. Verified on 2026-12-06 with `git rev-parse --short` and `git status -sb`. The December 6 work is on branch `docs/dec6-charter-alignment` (PR pending). |
+| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A next, implementation pending.** |
+| Accounts | Management, Security, and Lab exist. Development, QA, and Production are approved target accounts awaiting provisioning (D-020). |
+| Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. |
+| Next task | [Phase 2A.1 — Read-only Organizational Discovery](#exact-next-logical-task), pending authorization and the operator-created `CloudGuardReadOnly` permission set. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
-Open `F:/cloud-secops-lab` (WSL `/mnt/f/cloud-secops-lab`) on `feat/multi-account-cloudguard`
-and follow [AGENTS.md](../AGENTS.md). Start at [Phase 1 repository closeout](#exact-next-logical-task).
-The disposable Lab runtime has been removed. Preserve the empty local runtime state, its
-pre-teardown backup, all persistent states and backups, the unrelated edits and stash,
-both saved plans and their evidence, and the exact staged bundle at `.cloudguard-build/bundle/`.
+Open `F:/cloud-secops-lab` (WSL `/mnt/f/cloud-secops-lab`) and follow
+[AGENTS.md](../AGENTS.md). Use this checkout for local Terraform and deployment evidence.
+Preserve the empty Lab runtime state and pre-teardown backup, all persistent state and
+backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
+Verify branch and working-tree state before any later Git integration.
+
+### December 6 charter alignment pass
+
+This documentation-only pass aligned the repository with the canonical charter. It
+followed the account ID cleanup.
+
+- **Charter adopted.** [PROJECT_CHARTER.md](PROJECT_CHARTER.md) was replaced with the
+  canonical December 6 charter. Inbound links now use its new anchors, such as
+  `#9-cost-philosophy`. The only cost figures are the charter's provisional $60 combined
+  and $50 security alert amounts.
+- **Agent guardrails restored.** [Do NOT work on yet](#do-not-work-on-yet) follows the
+  next task. [AGENTS.md](../AGENTS.md) now limits AWS CLI use to read-only 2A.1 discovery
+  under the read-only discovery profiles, when the operator explicitly authorizes it.
+- **CI moved into 2A.** Baseline CI with no AWS credentials, state backup, and the backend
+  and recovery design are Phase 2A.3 work in [ROADMAP.md](ROADMAP.md). Phase 7 keeps only
+  policy as code, drift detection, recovery drills, and deeper pipelines.
+- **Phase 2A reordered** to 2A.1–2A.13: discovery, OU design, IaC safety baseline (the gate
+  for any new 2A root), root access and break-glass, SCP pilot, provisioning into target OUs,
+  then Identity Center access, RCPs, boundaries, delegation, deployment identities, cost
+  controls, and closeout.
+- **Read-only prerequisite added.** The operator-created `CloudGuardReadOnly` permission set
+  (`SecurityAudit`, assigned in Management, Security, and Lab). The existing
+  `AdministratorAccess`, `CloudGuardOperator`, and `LabOperator` sets and the five CLI
+  profiles are mapped in [RUNBOOK.md](RUNBOOK.md#0-prerequisites).
+- **Stale statements fixed:**
+  - D-002, D-017, and D-018 status text.
+  - D-013 and D-015: corrected the claim about making images and snapshots public, and
+    added the planned 2A.3 fix.
+  - D-013: the action-list pointer.
+  - The ARCHITECTURE D-013 summary.
+  - RUNBOOK future-tense statements.
+  - Dated the former "This pass" labels as the 2026-09-16 D-018/D-019 changes.
+  - The root volume and B2/B3 population statements.
+  - Terraform `1.17.2` recorded as the December 3 version.
+  - Git closeout state.
+- No code, state, plan, or `.cloudguard-build/` file was touched. No AWS, Terraform,
+  Packer, or repository script ran. Nothing was committed.
+
+### December 6 account ID cleanup in documentation
+
+The repository is public. The real Management, Security, and Lab account IDs were removed
+from the Markdown documentation before the December 6 rewrite is committed. Git history was
+not rewritten, so earlier commits still contain the IDs.
+
+- Prose now uses `<MANAGEMENT_ACCOUNT_ID>`, `<SECURITY_ACCOUNT_ID>`, and `<LAB_ACCOUNT_ID>`,
+  including inside ARNs, the artifact bucket name, and the ECR registry hostname. AMI,
+  snapshot, VPC, subnet, instance, and SSM command IDs are unchanged.
+- [RUNBOOK.md](RUNBOOK.md) shell commands read `CLOUDGUARD_MANAGEMENT_ACCOUNT_ID`,
+  `CLOUDGUARD_SECURITY_ACCOUNT_ID`, and `CLOUDGUARD_LAB_ACCOUNT_ID`. STS checks fail if a value
+  is unset. The new `.env.example`, which is not ignored and will be tracked when committed,
+  lists the three names with placeholders. Copy it
+  to the Git-ignored `.env.local` and load it with `set -a; . ./.env.local; set +a`.
+- D-013, D-014, D-015, and the handoff notes no longer claim that no account ID is
+  committed. The known exception is `wazuh/images.json`. It holds the Security account ID
+  for `scripts/wazuh_artifacts.py`, is not a published bundle object, and was left
+  unchanged. Parameterizing it is a possible future change.
+- Code comments in `terraform/packer-build/` and `terraform/wazuh-artifacts/` that say no
+  account ID is committed were not edited in this change. They are accurate for the
+  Terraform files themselves.
+- No Terraform, Packer, AWS, or repository script ran. State, plans, and
+  `.cloudguard-build/` were not opened or changed. Nothing was committed.
 
 ### December 3 Lab runtime deployment
 
 - Preflight verified the exact saved plan hash, byte-for-byte Terraform configuration
   and provider lock, rendered bootstrap, empty prior state, Lab STS account
-  `840514731626`, `lab-admin`, workspace `default`, region `us-east-2`, the current
+  `<LAB_ACCOUNT_ID>`, `lab-admin`, workspace `default`, region `us-east-2`, the current
   persistent outputs and profile, and the shared Security AMI.
 - The locked saved-plan apply completed with **13 added, 0 changed, 0 destroyed**.
   All 13 addresses are in local runtime state at
@@ -85,7 +145,7 @@ both saved plans and their evidence, and the exact staged bundle at `.cloudguard
 
 ### December 3 Lab runtime teardown plan
 
-- The STS caller matched Lab `840514731626` with `lab-admin`. Terraform `1.17.2` selected
+- The STS caller matched Lab `<LAB_ACCOUNT_ID>` with `lab-admin`. Terraform `1.17.2` selected
   the `default` workspace in `terraform/wazuh-project/` for `us-east-2`. The runtime state
   matched the 13 deployed addresses and IDs. The saved plan matched the deployment inputs,
   embedded configuration, and state lineage. No resource drift was reported.
@@ -115,7 +175,7 @@ both saved plans and their evidence, and the exact staged bundle at `.cloudguard
 
 ### December 3 Lab runtime teardown results
 
-- Applied the exact authorized saved plan in Lab `840514731626`, profile `lab-admin`,
+- Applied the exact authorized saved plan in Lab `<LAB_ACCOUNT_ID>`, profile `lab-admin`,
   workspace `default`, region `us-east-2`, with Terraform state locking. Preflight
   reverified the SHA-256, embedded configuration and state, and all 13 live targets.
   Terraform reported **0 added, 0 changed, 13 destroyed** at approximately 20:52 PST.
@@ -134,7 +194,7 @@ both saved plans and their evidence, and the exact staged bundle at `.cloudguard
   Lab sharing, all three immutable ECR digests, and all 14 S3 object checksums. S3 encryption
   and public access blocks remained in place. The Security build VPC had no active or
   stopped builder instance. There were zero active SSM sessions for the terminated host.
-- A post-teardown read-only check in Management `339712836328` found private rollback AMI
+- A post-teardown read-only check in Management `<MANAGEMENT_ACCOUNT_ID>` found private rollback AMI
   `ami-0b1bf8942dfc0daf1` **available**, backed by snapshot `snap-06190f206958fd70a`
   in **completed** state. The Management role used an authenticated session from the same
   IAM Identity Center portal through temporary CLI configuration. The persistent CLI
@@ -155,7 +215,7 @@ both saved plans and their evidence, and the exact staged bundle at `.cloudguard
 - The Security caller, private `ami-0c65176e77736e736`, Lab launch permission, and backing
   snapshot share were reverified live. All three ECR OCI manifests, the exact 14 S3 keys
   and checksums, and the Lab principal's artifact policies still match the release.
-- After SSO renewal, STS confirmed Lab `840514731626`. The existing EC2-only trust,
+- After SSO renewal, STS confirmed Lab `<LAB_ACCOUNT_ID>`. The existing EC2-only trust,
   SSM attachment, scoped ECR/S3 policies, and instance profile matched the persistent
   root outputs. Lab could see the shared AMI. AWS found no CloudGuard VPCs, subnets,
   endpoints, security groups, instances, or tagged volumes. The configured endpoint
@@ -171,7 +231,7 @@ both saved plans and their evidence, and the exact staged bundle at `.cloudguard
   checksum failure before stack startup.
 - The operator approved the two-file changes and plan-only run. Terraform `1.17.2` passed
   formatting, initialization with the provider lock file read-only, and validation. The
-  saved plan used AWS provider `6.57.1` and state locking for account `840514731626`,
+  saved plan used AWS provider `6.57.1` and state locking for account `<LAB_ACCOUNT_ID>`,
   profile `lab-admin`, workspace `default`, region `us-east-2`, and root
   `terraform/wazuh-project/`. The persistent state file hashes remained unchanged and
   the runtime has no state.
@@ -195,7 +255,7 @@ both saved plans and their evidence, and the exact staged bundle at `.cloudguard
 
 ### November 30 Security publication evidence
 
-The authorized publication ran in Security account `641328361976` in `us-east-2`.
+The authorized publication ran in Security account `<SECURITY_ACCOUNT_ID>` in `us-east-2`.
 Preflight found all three intended repositories immutable and empty. The registry used
 Basic scanning. The Security artifact bucket was empty, private, and configured with all
 four public-access blocks and SSE-S3 (`AES256`). The source OCI bytes, `linux/amd64`
@@ -205,7 +265,7 @@ manifest SHA-256 was
 
 ECR returned exactly one tag, `4.14.7`, in each repository. Rehashing the stored
 OCI manifests reproduced the reviewed digests. The pushes completed at 9:34–9:35 p.m.
-Pacific on November 30. The registry is `641328361976.dkr.ecr.us-east-2.amazonaws.com`.
+Pacific on November 30. The registry is `<SECURITY_ACCOUNT_ID>.dkr.ecr.us-east-2.amazonaws.com`.
 
 | ECR repository | Verified manifest digest | AWS-reported compressed bytes |
 | --- | --- | ---: |
@@ -213,7 +273,7 @@ Pacific on November 30. The registry is `641328361976.dkr.ecr.us-east-2.amazonaw
 | `cloud-secops-lab/wazuh-indexer` | `sha256:855e6f84eb92b0097f190f31dc5390c914ef9ad273a1f6a8adeaeae5e5391c4d` | 1,076,755,691 |
 | `cloud-secops-lab/wazuh-dashboard` | `sha256:5e0b6016697c5a6cd548b86cec32cd84e9426e69ac73066d033a3e21862e8e38` | 488,534,887 |
 
-S3 returned exactly 14 keys in `cloud-secops-lab-artifacts-641328361976`. Every stored
+S3 returned exactly 14 keys in `cloud-secops-lab-artifacts-<SECURITY_ACCOUNT_ID>`. Every stored
 SHA-256 and object size matched the local bundle. `wazuh/SHA256SUMS` was uploaded last
 at 9:35:43 p.m. Pacific.
 
@@ -307,11 +367,11 @@ explicitly whenever you need Terraform. Credential selection and workspace selec
 
 | AWS account | IAM Identity Center profile | Terraform root | Workspace | State at handoff |
 | --- | --- | --- | --- | --- |
-| Management `339712836328` | `cloudguard-admin` | `terraform/packer-build/` | `default` | 12 resources destroyed. `terraform.tfstate` is empty. Preserve the old backups and retained AMI/snapshot. |
-| Security `641328361976` | `security-admin` for Terraform, `security` for Packer | `terraform/packer-build/` | `security` | 12 live resources verified after Management retirement. State is `terraform.tfstate.d/security/terraform.tfstate` under the root. |
-| Lab `840514731626` | `lab-admin` | `terraform/wazuh-runtime-identity/` | `default` | 5 resources deployed and verified. State is `terraform.tfstate` under the root. |
-| Security `641328361976` | `security-admin` | `terraform/wazuh-artifacts/` | `default` | 10 resources deployed and verified. The post-apply plan found no drift. State is `terraform.tfstate` under the root. |
-| Lab `840514731626` | `lab-admin` | `terraform/wazuh-project/` | `default` | Teardown verified. Local `terraform.tfstate` is empty. The pre-teardown `terraform.tfstate.backup` is retained. |
+| Management `<MANAGEMENT_ACCOUNT_ID>` | `cloudguard-admin` | `terraform/packer-build/` | `default` | 12 resources destroyed. `terraform.tfstate` is empty. Preserve the old backups and retained AMI/snapshot. |
+| Security `<SECURITY_ACCOUNT_ID>` | `security-admin` for Terraform, `security` for Packer | `terraform/packer-build/` | `security` | 12 live resources verified after Management retirement. State is `terraform.tfstate.d/security/terraform.tfstate` under the root. |
+| Lab `<LAB_ACCOUNT_ID>` | `lab-admin` | `terraform/wazuh-runtime-identity/` | `default` | 5 resources deployed and verified. State is `terraform.tfstate` under the root. |
+| Security `<SECURITY_ACCOUNT_ID>` | `security-admin` | `terraform/wazuh-artifacts/` | `default` | 10 resources deployed and verified. The post-apply plan found no drift. State is `terraform.tfstate` under the root. |
+| Lab `<LAB_ACCOUNT_ID>` | `lab-admin` | `terraform/wazuh-project/` | `default` | Teardown verified. Local `terraform.tfstate` is empty. The pre-teardown `terraform.tfstate.backup` is retained. |
 
 ### Validation record
 
@@ -324,7 +384,7 @@ empty, and that the intended Lab grants remained attached. The full deployment a
 post-apply evidence follows.
 
 **Security artifact deployment (2026-11-22, step 7).** STS and Terraform verified
-`security-admin` in Security (`641328361976`). The `default` workspace started with no state.
+`security-admin` in Security (`<SECURITY_ACCOUNT_ID>`). The `default` workspace started with no state.
 The four destination names were available, and the Lab principal matched live IAM and the
 Lab Terraform output. The locked execution plan matched the reviewed scope. Terraform
 reported **10 added, 0 changed, 0 destroyed**.
@@ -335,22 +395,22 @@ repositories with immutable tags and effective `SCAN_ON_PUSH`, plus an empty Sec
 bucket in `us-east-2`. S3 reports all four Block Public Access settings enabled, SSE-S3
 (`AES256`), and a non-public policy that denies insecure transport. The ECR pull policies
 and the S3 `wazuh/*` list/read grants match the live Lab identity permissions and name only
-`arn:aws:iam::840514731626:role/cloud-secops-lab-wazuh-ec2-role` as an allowed principal.
+`arn:aws:iam::<LAB_ACCOUNT_ID>:role/cloud-secops-lab-wazuh-ec2-role` as an allowed principal.
 
 | Verified Terraform output | Value |
 | --- | --- |
-| `ecr_registry` | `641328361976.dkr.ecr.us-east-2.amazonaws.com` |
-| `ecr_repository_urls["wazuh-manager"]` | `641328361976.dkr.ecr.us-east-2.amazonaws.com/cloud-secops-lab/wazuh-manager` |
-| `ecr_repository_urls["wazuh-indexer"]` | `641328361976.dkr.ecr.us-east-2.amazonaws.com/cloud-secops-lab/wazuh-indexer` |
-| `ecr_repository_urls["wazuh-dashboard"]` | `641328361976.dkr.ecr.us-east-2.amazonaws.com/cloud-secops-lab/wazuh-dashboard` |
-| `artifact_bucket_name` | `cloud-secops-lab-artifacts-641328361976` |
+| `ecr_registry` | `<SECURITY_ACCOUNT_ID>.dkr.ecr.us-east-2.amazonaws.com` |
+| `ecr_repository_urls["wazuh-manager"]` | `<SECURITY_ACCOUNT_ID>.dkr.ecr.us-east-2.amazonaws.com/cloud-secops-lab/wazuh-manager` |
+| `ecr_repository_urls["wazuh-indexer"]` | `<SECURITY_ACCOUNT_ID>.dkr.ecr.us-east-2.amazonaws.com/cloud-secops-lab/wazuh-indexer` |
+| `ecr_repository_urls["wazuh-dashboard"]` | `<SECURITY_ACCOUNT_ID>.dkr.ecr.us-east-2.amazonaws.com/cloud-secops-lab/wazuh-dashboard` |
+| `artifact_bucket_name` | `cloud-secops-lab-artifacts-<SECURITY_ACCOUNT_ID>` |
 
 The three ECR repository ARNs and the S3 bucket ARN also match the Terraform outputs.
 
 **Lab runtime identity deployment (2026-11-22, step 6).** STS verified `lab-admin`
-in Lab (`840514731626`). `terraform/wazuh-runtime-identity/` started with an empty
+in Lab (`<LAB_ACCOUNT_ID>`). `terraform/wazuh-runtime-identity/` started with an empty
 `default` workspace. Formatting and validation passed, and AWS returned `NoSuchEntity` for
-the planned role and profile. The locked plan with `security_account_id=641328361976`,
+the planned role and profile. The locked plan with `security_account_id=<SECURITY_ACCOUNT_ID>`,
 `project_name=cloud-secops-lab`, and `aws_region=us-east-2` matched the approved scope.
 Terraform reported **5 added, 0 changed, 0 destroyed**.
 
@@ -363,11 +423,12 @@ Step 7 applied and verified the Security-side repository and bucket grants.
 
 | Verified Terraform output | Value |
 | --- | --- |
-| `wazuh_runtime_role_arn` | `arn:aws:iam::840514731626:role/cloud-secops-lab-wazuh-ec2-role` |
+| `wazuh_runtime_role_arn` | `arn:aws:iam::<LAB_ACCOUNT_ID>:role/cloud-secops-lab-wazuh-ec2-role` |
 | `wazuh_runtime_role_name` | `cloud-secops-lab-wazuh-ec2-role` |
 | `wazuh_runtime_instance_profile_name` | `cloud-secops-lab-wazuh-ec2-profile` |
 
-**Local static checks (operator workstation)** — Terraform `v1.16.1`, AWS CLI `2.36.37`,
+**Local static checks (operator workstation, September 2026)** — Terraform `v1.16.1`
+(historical; the December 3, 2026 Lab plan, apply, and teardown used `1.17.2`), AWS CLI `2.36.37`,
 Session Manager Plugin `1.2.835.0`, Packer (Amazon plugin `v1.8.2`). `terraform -chdir=terraform/packer-build fmt -check / init / validate`
 and `packer fmt -check . / init . / validate .` all pass.
 
@@ -401,7 +462,7 @@ binaries stay git-ignored.
 
 ### Migration and retirement evidence
 
-On **2026-11-22**, Terraform's locked plan for Management (`339712836328`),
+On **2026-11-22**, Terraform's locked plan for Management (`<MANAGEMENT_ACCOUNT_ID>`),
 `terraform/packer-build`, workspace `default`, showed 0 additions, 0 modifications, and
 12 deletions. The authorized destroy reported **12 destroyed**. AWS confirmed the build
 VPC `vpc-08fd09a9c442f6eb2`, its managed network resources, and the builder and execution
@@ -413,10 +474,10 @@ existing `terraform.tfstate.backup`. Both backups are local and git-ignored.
 - **Management rollback artifacts.** AMI `ami-0b1bf8942dfc0daf1` remains available and its
   backing snapshot `snap-06190f206958fd70a` is completed.
 - **Security build stack.** All 12 resources, including VPC `vpc-098a3a62296e2d210`,
-  were verified in AWS under account `641328361976`. The local `security` workspace state
+  were verified in AWS under account `<SECURITY_ACCOUNT_ID>`. The local `security` workspace state
   hash is unchanged. Use `TF_WORKSPACE=security` when reading Packer outputs.
 - **Security golden AMI.** `ami-0c65176e77736e736` is private and available in `us-east-2`.
-  Lab (`840514731626`) can describe it and has explicit launch permission and direct access
+  Lab (`<LAB_ACCOUNT_ID>`) can describe it and has explicit launch permission and direct access
   to the completed, unencrypted snapshot `snap-0823440d4faf68331`. The September 16 Lab
   launch and SSM smoke test remain operator-reported.
 - **Deployment status.** Migration steps 1–8 and the step 9 apply are complete.
@@ -424,8 +485,9 @@ existing `terraform.tfstate.backup`. Both backups are local and git-ignored.
 
 ### Repository / working-tree note
 
-The Packer prerequisite phase and the three-account restructure (D-014/D-015/D-016) are on
-the current branch (`634d362`). The earlier circular-dependency fix and hardening pass (D-018/D-019) made these code changes:
+The three-account restructure (D-014/D-015/D-016) began in `634d362` and shipped in
+Phase 1 [PR #1](https://github.com/ERC-320-61/cloud-secops-lab/pull/1). The subsequent
+circular-dependency fix and hardening pass (D-018/D-019) made these code changes:
 
 - **New persistent root** [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identity/)
   (Lab account) — owns `aws_iam_role.wazuh_ec2` + `aws_iam_instance_profile.wazuh_ec2` (moved
@@ -449,11 +511,8 @@ the current branch (`634d362`). The earlier circular-dependency fix and hardenin
 
 ### Local checkout continuity
 
-The `feat/multi-account-cloudguard` branch carries the Phase 1 artifact implementation,
-publication evidence, and deployment handoff. Preserve this checkout for the local
-Terraform state and generated bundle. A fresh clone of the feature branch provides the
-implementation and documentation. The local Terraform state and generated bundle stay
-outside Git.
+The Phase 1 implementation and handoff merged into GitHub `main`. Preserve this local
+checkout for Terraform state and the generated bundle, which stay outside Git.
 
 Preserve the two pre-existing unstaged changes in `packer/variables.pkr.hcl` (line endings)
 and `terraform/wazuh-runtime-identity/iam.tf` (an ECR token comment). Preserve
@@ -583,7 +642,7 @@ AWS. See *Migration and retirement evidence* above.
 | Required `security_account_id` variable (12-digit-validated, non-secret) | [variables.tf](../terraform/wazuh-runtime-identity/variables.tf) |
 | Outputs: `wazuh_runtime_role_arn`, `wazuh_runtime_role_name`, `wazuh_runtime_instance_profile_name` | [outputs.tf](../terraform/wazuh-runtime-identity/outputs.tf) |
 
-The five IAM resources are live in **Lab** (`840514731626`) and are tracked by the
+The five IAM resources are live in **Lab** (`<LAB_ACCOUNT_ID>`) and are tracked by the
 local `default` workspace. The identity persists across redeployments of
 `terraform/wazuh-project/`. See the validation record for its verified outputs.
 
@@ -632,9 +691,10 @@ AMI and snapshot were retained. Use the Security stack for future Packer builds.
 | Outputs (ECR repo URL/ARN maps, bucket name/ARN, `ecr_registry`) | [outputs.tf](../terraform/wazuh-artifacts/outputs.tf) |
 | Provider pin `hashicorp/aws ~> 6.57.0`, Terraform `>= 1.7.0`, region `us-east-2` | [providers.tf](../terraform/wazuh-artifacts/providers.tf) |
 
-The persistent stack and its Lab grants are live in **Security** (`641328361976`),
-local workspace `default`. Use the verified outputs in the validation record. B2/B3
-must populate these destinations before the disposable Lab runtime can bootstrap.
+The persistent stack and its Lab grants are live in **Security** (`<SECURITY_ACCOUNT_ID>`),
+local workspace `default`. Use the verified outputs in the validation record. B2 and B3
+populated these destinations on November 30, 2026, and the December 3 Lab first boot
+consumed them.
 
 ### Golden-AMI cross-account share (D-015) — **live verified**
 
@@ -684,19 +744,30 @@ to isn't being recreated).
 
 ---
 
-## Not implemented (Planned)
+## Planned capabilities
 
-CloudTrail · GuardDuty · Security Hub · AWS Config · CloudWatch (log groups/alarms) ·
-EventBridge · Firehose · SQS · Step Functions · Lambda · SNS ·
-`Security Hub → EventBridge → Firehose → S3 → SQS → Wazuh` ingestion ·
-`Security Hub/EventBridge → Step Functions → selective response` ·
-Wazuh agents · lab test workloads · SprintOps Tracker · CI (fmt/validate/lint) ·
-detection/investigation/response scenarios and evidence.
+- **Phase 2A:** Work items in order:
+  1. Read-only discovery (2A.1).
+  2. OU design (2A.2).
+  3. IaC safety baseline (2A.3): state backup, backend and recovery, and baseline CI.
+  4. Root access and break-glass (2A.4).
+  5. Baseline SCP pilot (2A.5).
+  6. Development, QA, and Production provisioning into their target OUs (2A.6).
+  7. Identity Center access, RCPs, permissions boundaries, delegated IAM administration,
+     deployment identities, and cost controls (2A.7–2A.12).
 
-The three-account model is accepted (D-014). The Security build and artifact stacks,
-Lab AMI share, Lab IAM identity, and B2/B3 publication are live verified. The Lab Wazuh
-runtime was deployed and removed using individually authorized saved plans.
-A remote Terraform state backend remains open.
+  Organizational discovery is pending its read-only permission set.
+- **Phase 2B:** CloudTrail, GuardDuty, Security Hub, selected Config and CloudWatch,
+  centralized encrypted S3 logs, retention, and ingestion monitoring.
+- **Phases 3–4:** Security Lake feasibility, Athena, OCSF where appropriate, integration
+  with Wazuh, and selective response via EventBridge, Step Functions, Lambda, and SNS.
+- **Phases 5–7:** Lab hosts and agents, up to two production websites with WAF and
+  CloudFront logging, release promotion and rollback, end-to-end evidence, and optional
+  engineering maturity. [Roadmap](ROADMAP.md)
+
+Existing Phase 1 artifacts, access grants, and state ownership are recorded above and in
+the [Runbook](RUNBOOK.md). D-020 supersedes the three-account target model. The three
+existing accounts and their Phase 1 responsibilities carry forward.
 
 ## Explicitly deferred (Deferred)
 
@@ -760,9 +831,15 @@ These changes and checks completed the Phase 1 runtime lifecycle.
 
 ### Deferred quality gaps
 
-No remote state backend (now 4 roots / 2 accounts) · no CI checks (`fmt`/`validate`/`tflint`)
-· S3 artifact bucket has no object versioning · single-AZ subnet named `private_1` with no
-sibling.
+The four Phase 1 roots use local state. CI and state recovery are **not** optional
+maturity work. Phase 2A.3 (IaC safety baseline) must deliver all of the following before
+any new Phase 2A Terraform root is applied:
+- a verified off-machine state backup
+- a reviewed state backend, locking, and recovery design with a migration plan
+- baseline CI with no AWS credentials
+
+The Phase 1 runtime remains single-AZ by design. Artifact versioning and pruning remain
+open until a retention decision.
 
 ---
 
@@ -784,39 +861,81 @@ confirmed that all images and objects survived. Whether to prune older versions 
 
 ## Open decisions / open questions
 
-| # | Question | Related |
-| --- | --- | --- |
-| 2 | Remote Terraform state backend + locking — now **4 roots across 2 accounts**; local state is getting risky. | ROADMAP backlog |
-| 3 | Whether to ever prune retained ECR images / S3 artifacts between lab sessions. | D-006, D-016 |
-
-**Closed since last revision:** multi-account transition point → **D-014** (was open #3 /
-D-007); separate artifact root/state → **D-016** (was open #2); artifact-bucket encryption →
-**D-010** Accepted (SSE-S3 + TLS, CMK deferred) (was open #4); Wazuh version pin → **4.14.7**
-(D-009) (was open #5).
-
----
+| Decision needed | Review point |
+| --- | --- |
+| Actual account and OU inventory, proposed OU hierarchy, placement and account provisioning sequence | 2A.1 discovery, then 2A.2 OU design recorded as a new decision. Provisioning is 2A.6, after the 2A.5 SCP pilot. |
+| Workforce access and recovery, root access and break-glass, delegated administrators, SCP and RCP scope and pilot target, IAM boundaries and deployment trust | 2A.4, 2A.5, and 2A.7–2A.11, after discovery |
+| Terraform state backend versus local state, ownership, locking, access, migration and recovery | 2A.3 IaC safety baseline. This gates any new 2A Terraform root. Four current roots across Lab and Security use local state. |
+| Packer execution role breadth: EC2 actions and image or snapshot attribute permissions on all resources | 2A.3 design of tag conditions and account-level AMI and EBS snapshot block-public-access. See D-013. Code and settings changes need separate authorization. |
+| Cost alert thresholds and allocation tags, approved cost envelope, preventive SCPs | 2A and 2B. Charter amounts are provisional. |
+| Service enrollment and regional scope, central log access, encryption and retention | 2B design |
+| Security Lake versus the established EventBridge → Firehose → S3 → SQS → Wazuh path, source/schema coverage, Wazuh subscription and replay | 3, after Phase 2B source and cost baselines |
+| Production response authorization, escalation and recovery | 4, before any production action |
+| Website architecture, release approval, monitoring and rollback objectives | 5 workload design |
+| ECR image and S3 artifact retention and pruning | D-016 and D-021. Keep existing published artifacts available to Lab. |
 
 ## Exact next logical task
 
-**Phase 1 repository closeout — pull request review.** Phase 1 is complete. Review
-`feat/multi-account-cloudguard` against `main`, including
-`fix(wazuh): harden Lab bootstrap and close Phase 1`. It covers the EC2 dependency
-ordering, bounded bootstrap retries, and the corresponding README and project documentation.
-The existing Packer line-ending change and Lab IAM comment stay outside this commit.
-Keep states, backups, plans, and generated evidence outside Git. Merge and Phase 2
-require separate authorization.
+**Phase 2A.1 — Read-only Organizational Discovery.**
+
+**Prerequisite (operator change, not yet done).** Before discovery, the operator creates a
+`CloudGuardReadOnly` permission set in IAM Identity Center:
+- It uses the AWS managed `SecurityAudit` policy.
+- It is assigned to the operator in Management, Security, and Lab.
+- It has three matching CLI profiles, one per account: `cloudguard-readonly-mgmt`,
+  `cloudguard-readonly-security`, and `cloudguard-readonly-lab`.
+
+This is a small, reviewed change in Management. Record it here when it is done.
+
+Today IAM Identity Center has three permission sets: `AdministratorAccess`,
+`CloudGuardOperator`, and `LabOperator`. The five documented CLI profiles map onto them:
+- `cloudguard-admin`, `security-admin`, and `lab-admin` use `AdministratorAccess` in
+  Management, Security, and Lab.
+- `security` uses `CloudGuardOperator` in Security.
+- `lab` uses `LabOperator` in Lab.
+
+**Discovery.** Start only after explicit authorization, and only under the read-only
+discovery profiles. Confirm the caller and intended scope. Record:
+- the organization feature set, the management and member accounts, and the root and OU
+  hierarchy
+- enabled policy types and direct and inherited attachments
+- delegated administrators and trusted services
+- the IAM Identity Center instance and home region, permission sets, and account
+  assignments
+- cross-account roles, Terraform state ownership, and the billing baseline
+
+Record inaccessible data and permission gaps without changing access.
+[Discovery scope and evidence](RUNBOOK.md#phase-2a1--read-only-organizational-discovery)
+
+The deliverable is a sanitized inventory, gaps, and a review of the proposed OU topology
+and the Phase 2A execution order in [ROADMAP.md](ROADMAP.md#phase-2a--multi-account-governance--identity-engineering).
+After 2A.1, the next items are 2A.2 (OU design, recorded as a new decision) and 2A.3 (IaC
+safety baseline). 2A.3 gates any new Phase 2A Terraform root.
 
 ### Do NOT work on yet
 
-- Any AWS-native detection service (CloudTrail, GuardDuty, Security Hub, Config, CloudWatch).
-- Any ingestion-pipeline component (EventBridge, Firehose, S3 events, SQS).
-- Any response-pipeline component (Step Functions, Lambda, SNS).
-- Provider-alias / single-apply-across-accounts refactor — each root is applied with its own
-  account's credentials; do not add `assume_role` provider blocks.
-- ALB / ACM / any public exposure.
-- Lab-account test workloads, Wazuh agents, SprintOps Tracker.
-- Remote state backend migration and CI setup (worth doing, but separable).
-- Further AWS mutations without a new authorized task.
+None of the following is authorized by the 2A.1 task. Each needs a new, explicitly
+authorized task:
+
+- Account creation or closure, and OU creation or moves.
+- SCP, RCP, or any other organization policy creation or attachment.
+- IAM Identity Center changes, except the operator-created read-only discovery permission
+  set (`CloudGuardReadOnly`) described above.
+- Enrolling or enabling any AWS service (CloudTrail, GuardDuty, Security Hub, Config,
+  Security Lake, and others).
+- Terraform `apply` or `destroy`, state migration, Packer builds, and ECR or S3 publishing.
+- Any other AWS mutation.
+
+### Latest documentation milestone
+
+See the [December 6 charter alignment pass](#december-6-charter-alignment-pass). The earlier
+December 6 scope rewrite updated `README.md`, `AGENTS.md`, and
+`docs/{PROJECT_CHARTER,ARCHITECTURE,CURRENT_STATE,ROADMAP,DECISIONS,RUNBOOK}.md`.
+D-020 expands the target account model, D-021 clarifies infrastructure lifecycle, and
+D-022 records the hybrid security direction. The proposed OU hierarchy and security data
+path selection remain open. No Phase 1 operational blocker was identified in this review.
+Phase 2A prerequisites still require an authorized discovery session. Phase 1 validation
+evidence is retained from prior runs.
 
 ---
 
@@ -834,23 +953,23 @@ require separate authorization.
 | [terraform/wazuh-runtime-identity/variables.tf](../terraform/wazuh-runtime-identity/variables.tf) | Required `security_account_id` (12-digit-validated) |
 | [terraform/wazuh-runtime-identity/outputs.tf](../terraform/wazuh-runtime-identity/outputs.tf) | `wazuh_runtime_role_arn` (→ `wazuh-artifacts`), `wazuh_runtime_instance_profile_name` (→ `wazuh-project`) |
 | [terraform/wazuh-artifacts/](../terraform/wazuh-artifacts/) | Persistent Security ECR, S3, and cross-account grants (D-016/D-018). Applied and verified in Security `default`. |
-| [terraform/wazuh-artifacts/variables.tf](../terraform/wazuh-artifacts/variables.tf) | **This pass:** `lab_runtime_role_arn` is now **required** (was optional/default-`null` under D-017) |
-| [terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf) | **This pass:** `aws_ecr_repository_policy.lab_pull` is now unconditional (`for_each = local.ecr_repositories`) |
-| [terraform/wazuh-artifacts/storage.tf](../terraform/wazuh-artifacts/storage.tf) | **This pass:** bucket policy's Lab-read statements are now unconditional (no more `concat()` with a conditional list) |
-| [terraform/wazuh-artifacts/outputs.tf](../terraform/wazuh-artifacts/outputs.tf) | **This pass:** removed `lab_cross_account_access_granted` (no longer meaningful — always true now) |
+| [terraform/wazuh-artifacts/variables.tf](../terraform/wazuh-artifacts/variables.tf) | **Changed 2026-09-16 (D-018):** `lab_runtime_role_arn` is now **required** (was optional/default-`null` under D-017) |
+| [terraform/wazuh-artifacts/ecr.tf](../terraform/wazuh-artifacts/ecr.tf) | **Changed 2026-09-16 (D-018):** `aws_ecr_repository_policy.lab_pull` is now unconditional (`for_each = local.ecr_repositories`) |
+| [terraform/wazuh-artifacts/storage.tf](../terraform/wazuh-artifacts/storage.tf) | **Changed 2026-09-16 (D-018):** bucket policy's Lab-read statements are now unconditional (no more `concat()` with a conditional list) |
+| [terraform/wazuh-artifacts/outputs.tf](../terraform/wazuh-artifacts/outputs.tf) | **Changed 2026-09-16 (D-018):** removed `lab_cross_account_access_granted` (no longer meaningful — always true now) |
 | [terraform/wazuh-project/](../terraform/wazuh-project/) | Terraform root for the **disposable Lab runtime** (D-014). Applied last and torn down separately. Local runtime state is empty. |
-| [terraform/wazuh-project/providers.tf](../terraform/wazuh-project/providers.tf) | **This pass:** header rewritten for the 3-root dependency order; documents that this root creates no IAM role any more |
-| [terraform/wazuh-project/variables.tf](../terraform/wazuh-project/variables.tf) | **This pass:** removed `wazuh_ecr_repository_arns` (no longer needed — IAM moved out); added required `wazuh_runtime_instance_profile_name` |
-| [terraform/wazuh-project/ec2.tf](../terraform/wazuh-project/ec2.tf) | **This pass (D-019):** dedicated SG, `associate_public_ip_address = false`, IMDSv2 `metadata_options`, encrypted `gp3` `root_block_device`, `iam_instance_profile` by variable, not local resource |
-| [terraform/wazuh-project/security.tf](../terraform/wazuh-project/security.tf) | **NEW this pass (D-019).** Dedicated Wazuh EC2 security group |
-| [terraform/wazuh-project/outputs.tf](../terraform/wazuh-project/outputs.tf) | **This pass:** `wazuh_runtime_role_arn` removed (role no longer created here); added `instance_id`, `ssm_start_session_command`, `security_group_id` |
-| ~~terraform/wazuh-project/roles.tf~~ | **Removed this pass (D-018).** Moved to `terraform/wazuh-runtime-identity/iam.tf` |
+| [terraform/wazuh-project/providers.tf](../terraform/wazuh-project/providers.tf) | **Changed 2026-09-16 (D-018):** header rewritten for the 3-root dependency order; documents that this root creates no IAM role any more |
+| [terraform/wazuh-project/variables.tf](../terraform/wazuh-project/variables.tf) | **Changed 2026-09-16 (D-018):** removed `wazuh_ecr_repository_arns` (no longer needed — IAM moved out); added required `wazuh_runtime_instance_profile_name` |
+| [terraform/wazuh-project/ec2.tf](../terraform/wazuh-project/ec2.tf) | **Changed 2026-09-16 (D-019):** dedicated SG, `associate_public_ip_address = false`, IMDSv2 `metadata_options`, encrypted `gp3` `root_block_device`, `iam_instance_profile` by variable, not local resource |
+| [terraform/wazuh-project/security.tf](../terraform/wazuh-project/security.tf) | **Added 2026-09-16 (D-019).** Dedicated Wazuh EC2 security group |
+| [terraform/wazuh-project/outputs.tf](../terraform/wazuh-project/outputs.tf) | **Changed 2026-09-16 (D-018):** `wazuh_runtime_role_arn` removed (role no longer created here); added `instance_id`, `ssm_start_session_command`, `security_group_id` |
+| ~~terraform/wazuh-project/roles.tf~~ | **Removed 2026-09-16 (D-018).** Moved to `terraform/wazuh-runtime-identity/iam.tf` |
 | ~~terraform/wazuh-project/ecr.tf~~ / ~~storage.tf~~ | **Removed (D-017).** Superseded by `wazuh-artifacts/`. `stash@{0}` still modifies the (now-deleted) `ecr.tf` — left untouched; will conflict if popped |
 | [terraform/wazuh-project/scripts/install-wazuh.sh.tftpl](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) | `ECR_REGISTRY` comes from `${ecr_registry}` (Terraform), not `aws sts get-caller-identity` (D-017) |
 | [packer/wazuh-ami.pkr.hcl](../packer/wazuh-ami.pkr.hcl) | AMI build definition — build-network filters, `assume_role`, and **`ami_users` / `snapshot_users`** for the Lab share (D-015) |
 | [packer/ami-sharing.pkr.hcl](../packer/ami-sharing.pkr.hcl) | Required (no-default) `lab_account_id` variable |
 | [packer/build-identity.pkr.hcl](../packer/build-identity.pkr.hcl) | `packer_execution_role_arn` var |
-| [packer/scripts/install-wazuh-base.sh](../packer/scripts/install-wazuh-base.sh) | Bake-time host provisioner — **B1 done**; host-prerequisites-only boundary (D-011) unchanged this pass |
+| [packer/scripts/install-wazuh-base.sh](../packer/scripts/install-wazuh-base.sh) | Bake-time host provisioner — **B1 done**; host-prerequisites-only boundary (D-011) unchanged by the 2026-09-16 changes |
 
 The pre-`333460c` combined bootstrap (`git show cca2387:terraform/wazuh-project/scripts/install-wazuh.sh`)
 is kept only as historical reference for the Docker/kernel steps; it also contains runtime
@@ -861,17 +980,12 @@ logic and an old Wazuh version and must not be copied wholesale.
 ## Handoff notes
 
 - Resume from the repository and the local checkout data described under *Local checkout continuity*.
-- **Account layering (D-014):** **Management** = Organizations / SSO / billing only.
-  **Security** = `terraform/packer-build/` + `terraform/wazuh-artifacts/` + the golden AMI +
-  future security tooling — all **persistent**. **Lab** = `terraform/wazuh-runtime-identity/`
-  (persistent, D-018) + `terraform/wazuh-project/` runtime (disposable, D-006) + test
-  workloads + SprintOps Tracker. Terraform is account-agnostic; which account an apply lands
-  in is decided by the profile/permission set that runs it.
-- **Lifecycle layering (keep this distinction):** persistent build/artifact/identity infra
-  (`packer-build/`, `wazuh-artifacts/`, `wazuh-runtime-identity/`) — never in the destroy
-  cycle · the temporary Packer builder — ephemeral, per build · the golden AMI — a reusable
-  artifact owned by Security with explicit Lab AMI and snapshot grants (D-015) · the Lab
-  runtime — disposable.
+- **Account and lifecycle layering (D-020 / D-021):** Management owns governance,
+  IAM Identity Center, and billing. Security owns persistent build and artifact resources
+  and will host shared security services. Lab owns the persistent runtime identity and
+  disposable Wazuh runtime. Workload account provisioning remains pending. Routine Lab
+  teardown is limited to the runtime root. The ephemeral builder and reusable golden AMI
+  follow separate lifecycles.
 - **Packer is live in Security.** Always pair `security-admin` and `TF_WORKSPACE=security`
   for Terraform reads and changes to the build root. The retired Management `default` state
   remains empty and its prior state is backed up locally. The Lab IAM identity is live
@@ -879,8 +993,9 @@ logic and an old Wazuh version and must not be copied wholesale.
   `default` workspace and the published artifacts are verified. The separate Lab runtime
   is torn down and its `default` workspace is empty.
 - The historical design (`t3.large`, ~50 GB EBS, `git clone wazuh-docker`) is **partly
-  superseded** by `333460c` (→ `c5a.xlarge`, no explicit root volume, delivery via private
-  ECR + S3 — [DECISIONS.md](DECISIONS.md) D-009). Wazuh is now **pinned to 4.14.7** (D-009);
+  superseded** by `333460c` (→ `c5a.xlarge`, delivery via private ECR + S3 —
+  [DECISIONS.md](DECISIONS.md) D-009). D-019 later added an explicit encrypted 50 GiB `gp3`
+  root volume. Wazuh is now **pinned to 4.14.7** (D-009);
   B2/B3 target that version.
 - Cost: Published artifacts and the two retained snapshots are estimated at **$1.05/month**
   combined at full snapshot size, plus usage. The Lab runtime's fixed **$0.2095/hour**
@@ -893,9 +1008,12 @@ logic and an old Wazuh version and must not be copied wholesale.
   `ec2:ModifyImageAttribute` / `ec2:ModifySnapshotAttribute` scoped to this region's
   `image/*` / `snapshot/*` (cannot publish, cannot copy). If the config changes again,
   re-derive — add only the specific denied action per real `AccessDenied`, never `ec2:*` /
-  `ssm:*` / all documents / all resources. No AWS account ID is in source. `lab_account_id`
-  is a **required** Packer var (no default), non-secret, supplied via `PKR_VAR_lab_account_id`.
-- **D-018 (this pass): the circular dependency is gone; apply order is strictly
+  `ssm:*` / all documents / all resources. Account IDs come from variables or the
+  Git-ignored local `.env.local`, and the documentation does not include them. The known
+  exception is `wazuh/images.json`. Git history before the December 6, 2026 cleanup still
+  contains account IDs. `lab_account_id` is a **required** Packer var (no default),
+  non-secret, supplied via `PKR_VAR_lab_account_id` from `CLOUDGUARD_LAB_ACCOUNT_ID`.
+- **D-018 (2026-09-16): the circular dependency is gone; apply order is strictly
   one-directional.** `terraform/wazuh-runtime-identity/` (Lab, persistent) owns the EC2
   role/profile and is applied **first** — its own ECR/S3 policy is built deterministically
   from a required `security_account_id` variable + the naming convention shared with
