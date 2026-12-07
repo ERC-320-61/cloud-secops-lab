@@ -1,13 +1,10 @@
-# Guarantee LF line endings for Linux-executed shell content regardless of a
-# contributor's core.autocrlf setting. A CRLF checkout of these files breaks
-# them when run on Linux (e.g. the Packer provisioner: `/bin/bash^M`).
-*.sh    text eol=lf
-*.tftpl text eol=lf
-
-
-# Guarantee LF line endings for project source/config files used from Linux/WSL.
+# Guarantee LF line endings for Linux-executed shell content and project
+# source/config files, regardless of a contributor's core.autocrlf setting.
+# A CRLF checkout of these files breaks them when run on Linux or WSL
+# (for example, the Packer provisioner fails with `/bin/bash^M`).
 *.sh      text eol=lf
 *.tftpl   text eol=lf
 *.tf      text eol=lf
 *.hcl     text eol=lf
+*.yml     text eol=lf
 /wazuh/** text eol=lf

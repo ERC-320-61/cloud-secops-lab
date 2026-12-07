@@ -349,7 +349,9 @@ Maintain independent account, role, and state scope for the Lab runtime teardown
 the Phase 1 roots, local state, and apply order. Phase 2A.3 (IaC safety baseline) must
 deliver a verified off-machine state backup, the state backend and recovery design, and
 baseline CI before any new Phase 2A Terraform root is applied. State migration is a
-separately authorized task. [D-021](DECISIONS.md#d-021--separate-persistent-and-temporary-infrastructure)
+separately authorized task. [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)
+defines the target: one versioned `cloudguard-tfstate-<account-id>` bucket per account with
+native S3 locking, created by `terraform/bootstrap/state-backend/`. [D-021](DECISIONS.md#d-021--separate-persistent-and-temporary-infrastructure)
 
 Cost controls include AWS Budgets, Cost Explorer, cost allocation tags, separate
 persistent and temporary usage views, telemetry volume checks, S3 retention and

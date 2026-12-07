@@ -162,7 +162,7 @@ Security resources and the retained Management rollback artifacts were verified 
 | --- | --- |
 | **2A.1 Read-only organizational discovery — Complete** | Verified caller and a sanitized inventory of accounts, root, OUs, policy types and attachments, delegated administration, trusted services, IAM Identity Center, cross-account roles, and gaps. Ran 2026-12-07 under `CloudGuardReadOnly`. [Summary](CURRENT_STATE.md#phase-2a1-read-only-discovery-december-7) |
 | **2A.2 OU design and decisions — Complete** | OU structure, SCP inheritance, pilot target, and workload placement (D-023). Centralized root access and IAM delegation (D-024). Minimal organization trail (D-025). |
-| 2A.3 IaC safety baseline | See the bullets below this table. **Gate:** 2A.3 must be complete before any new Phase 2A Terraform root is applied. |
+| **2A.3 IaC safety baseline — In progress** | Code and design are delivered (2026-12-07, [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)). The AWS steps await authorization. See the bullets below this table. **Gate:** 2A.3 must be complete before any new Phase 2A Terraform root is applied. |
 | 2A.4 Minimal organization trail (D-025) | The organization trail and its Security log bucket. This is the first Terraform root on the new state backend. Verify it's recording before 2A.5, then retire the stopped `app-logging` trail after inventorying its bucket, key, and log group. |
 | 2A.5 Organization structure (D-023) | Create the Security, Sandbox, Workloads, NonProduction, and Production OUs. Move Security and Lab. Enable the SCP policy type, keeping `FullAWSAccess` attached. Record the rollback procedure. |
 | 2A.6 Root access verification and break-glass (D-024) | Confirm the member-account root credential state. Decide the `OrganizationAccountAccessRole` posture. Delete the Management IAM user's inactive access key and set an account password policy. Test break-glass through the Management root user. |
@@ -176,21 +176,27 @@ Security resources and the retained Management rollback artifacts were verified 
 | 2A.14 Cost controls | Cost allocation, Budget alerts, Cost Explorer views, scoped preventive controls, and positive and negative test results. The operator reads the billing baseline in the Billing console, because `CloudGuardReadOnly` can't read Cost Explorer. |
 | 2A.15 Closeout | Approved design, policy and access test records, account inventory, and runbook or handoff updates. |
 
-**2A.3 IaC safety baseline deliverables.**
-- A verified off-machine backup of the existing local Terraform state.
-- State management, recovery, and migration plan: ownership, backend choice, encryption,
+**2A.3 IaC safety baseline deliverables.** Status as of 2026-12-07:
+- [x] A verified off-machine backup of the existing local Terraform state. Done by the
+  operator: gpg AES-256, full decrypt verified.
+- [x] State management, recovery, and migration plan: ownership, backend choice, encryption,
   locking, scoped access, backups, a recovery drill plan, and a migration or rollback
-  sequence.
-- Baseline CI that needs no AWS credentials, running on every change:
+  sequence. Written as
+  [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends), with the
+  [bootstrap root](../terraform/bootstrap/state-backend/README.md).
+- [x] Baseline CI that needs no AWS credentials, running on every change
+  ([ci.yml](../.github/workflows/ci.yml)). Written. It must run green on its PR.
   - `terraform fmt -check` and `terraform validate`
   - tflint
-  - a static IaC security scanner
+  - a static IaC security scanner (checkov, soft-fail until the
+    [baseline](designs/checkov-baseline.md) is accepted)
   - `packer validate`
   - shellcheck
   - the Python unit tests
-  - secret scanning
-- Designs for the following. The code and account-setting changes are separate authorized
-  tasks.
+  - secret scanning (gitleaks)
+  - the account-ID guard
+- [x] Designs in [2A3-iac-safety-baseline.md](designs/2A3-iac-safety-baseline.md). The code
+  and account-setting changes are separate authorized tasks.
   - Provider account guards (`allowed_account_ids`) and `prevent_destroy` on persistent
     resources.
   - Tag conditions for the Packer execution role's EC2 and image or snapshot permissions.
@@ -206,6 +212,14 @@ Security resources and the retained Management rollback artifacts were verified 
       ([D-015](DECISIONS.md#d-015--golden-ami-owned-by-security-shared-to-lab-by-launch-permission)).
     - Image block-public-access is already `block-new-sharing` in all three existing
       accounts. Keep it, and apply it to new accounts.
+- [ ] **Pending authorization:** the bootstrap apply in Security and Lab (then Management,
+  before 2A.4).
+- [ ] **Pending authorization:** Phase 1 state migration, one root at a time, with the
+  account guards, `backend.tf`, and `prevent_destroy` applied as code.
+- [ ] **Pending authorization:** the recovery drill on Lab `wazuh-project`.
+- [ ] **Pending authorization:** the Packer tag conditions and their test build.
+- [ ] **Pending authorization:** the account settings in Management, Security, and Lab.
+- [ ] Follow-up: switch checkov to enforcing mode after the baseline is accepted.
 
 **Exit criteria.**
 - Discovery inventory reviewed and the OU, root-access, and trail decisions recorded
