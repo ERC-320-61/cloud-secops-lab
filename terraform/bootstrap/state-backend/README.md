@@ -69,6 +69,10 @@ prints the result with all but the last four digits masked. Run it from the repo
 Expect three lines that each end in `"********NNNN"`. If the subshell stops, a profile is
 missing `sso_account_id`, or `.env.local` isn't ignored. Fix that before continuing.
 
+This generator writes only the three account IDs. It does **not** write `CLOUDGUARD_ORG_ID`,
+which the 2A.4 organization trail needs. After re-running it, re-add that line with
+[RUNBOOK Phase 2A.4, step 0](../../../docs/RUNBOOK.md#step-0--environment).
+
 ## Procedure (one account at a time)
 
 Commands run from the repository root. The example is Security. For another account, change

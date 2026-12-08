@@ -60,7 +60,7 @@ flowchart LR
 | [Architecture](docs/ARCHITECTURE.md) | Current infrastructure, six-account target, proposed OU layout, and security data paths. |
 | [Roadmap](docs/ROADMAP.md) | Phases 0–7, dependencies, deliverables, and measurable exit criteria. |
 | [Decision log](docs/DECISIONS.md) | Current and historical architecture decisions. |
-| [Runbook](docs/RUNBOOK.md) | Validated Phase 1 procedures and Phase 2A discovery scope. |
+| [Runbook](docs/RUNBOOK.md) | Validated Phase 1 procedures, Phase 2A discovery scope, and the Phase 2A.4 organization trail procedure. |
 | [Designs](docs/designs/) | Detailed designs behind roadmap items: the [2A.3 IaC safety baseline](docs/designs/2A3-iac-safety-baseline.md) and the [checkov baseline triage](docs/designs/checkov-baseline.md). |
 
 ## Repository layout
@@ -91,6 +91,8 @@ terraform/wazuh-project/      Terraform root - disposable Wazuh runtime — LAB 
   providers.tf variables.tf networking.tf endpoints.tf security.tf ec2.tf outputs.tf  apply LAST; owns no IAM/ECR/S3
   scripts/install-wazuh.sh.tftpl    EC2 user-data template — ECR registry passed in explicitly (D-017)
 terraform/bootstrap/state-backend/  Terraform root - per-account S3 state bucket (D-026), applied once per account   APPLIED (Security, Lab, Management)
+terraform/org-trail/log-bucket/     Terraform root - persistent organization trail log bucket — SECURITY account (D-025)   NOT APPLIED
+terraform/org-trail/trail/          Terraform root - persistent organization CloudTrail trail — MANAGEMENT account (D-025)   NOT APPLIED; apply AFTER log-bucket
 ```
 
 No longer present: `terraform/wazuh-project/roles.tf` — moved to

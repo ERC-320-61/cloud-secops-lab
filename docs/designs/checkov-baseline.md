@@ -34,3 +34,22 @@ Each finding is marked **fix later** (with the roadmap item that fixes it) or **
 
 **Summary:** 10 fix later and 12 accepted. Nothing here blocks the 2A.3 gate. The gate is
 the state backup, the backend and recovery design, and CI running.
+
+## Phase 2A.4 additions (organization trail roots)
+
+Same checkov 3.4.14 command, run locally on 2026-12-07 against the
+`terraform/org-trail/` roots. They add **7 findings**, so the whole tree is now
+**149 passed, 29 failed**.
+
+| # | Check | Resource | Disposition |
+| --- | --- | --- | --- |
+| 23 | CKV_AWS_35: CloudTrail logs not encrypted with a KMS CMK | `org-trail/trail` `aws_cloudtrail.org` | **Accepted**: [D-025](../DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a). SSE-S3 now; a customer-managed key is a [Phase 2B](../ROADMAP.md#phase-2b--aws-security-sources--centralized-telemetry) decision. |
+| 24 | CKV_AWS_145: S3 bucket not KMS-encrypted by default | `org-trail/log-bucket` `aws_s3_bucket.logs` | **Accepted**: same as #23 ([D-025](../DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a), KMS in Phase 2B) |
+| 25 | CKV2_AWS_10: CloudTrail not integrated with CloudWatch Logs | `aws_cloudtrail.org` | **Accepted**: [D-025](../DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a) keeps the trail minimal, with no CloudWatch Logs delivery. Alerting is [Phase 2B](../ROADMAP.md#phase-2b--aws-security-sources--centralized-telemetry) work. |
+| 26 | CKV_AWS_252: CloudTrail has no SNS topic | `aws_cloudtrail.org` | **Accepted**: no consumer exists ([D-025](../DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a), [D-008](../DECISIONS.md#d-008--keep-implementation-minimal-and-maintainable)) |
+| 27 | CKV_AWS_18: S3 access logging not enabled | `aws_s3_bucket.logs` | **Fix later**: central logging, [Phase 2B](../ROADMAP.md#phase-2b--aws-security-sources--centralized-telemetry) |
+| 28 | CKV_AWS_144: no cross-region replication | `aws_s3_bucket.logs` | **Accepted**: single-region `us-east-2` design and cost ([D-021](../DECISIONS.md#d-021--separate-persistent-and-temporary-infrastructure)) |
+| 29 | CKV2_AWS_62: no S3 event notifications | `aws_s3_bucket.logs` | **Accepted**: no consumer exists ([D-008](../DECISIONS.md#d-008--keep-implementation-minimal-and-maintainable)) |
+
+**Updated summary:** 11 fix later and 18 accepted. These additions don't block 2A.4: the trail
+and bucket implement D-025 as decided.
