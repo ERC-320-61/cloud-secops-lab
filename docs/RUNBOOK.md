@@ -415,6 +415,359 @@ Each step needs its own authorization and its own evidence entry in CURRENT_STAT
 
 ---
 
+## Phase 2A.5 — organization structure
+
+**Status:** code delivered (2026-12-08). **Nothing applied.** Each AWS change below needs
+explicit operator authorization.
+- Decisions: [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)
+  (the OU tree) and [D-027](DECISIONS.md#d-027--organization-management-boundary) (what
+  Terraform manages).
+- Root: [terraform/organization/structure/](../terraform/organization/structure/README.md)
+  (Management).
+- Precondition: the D-025 organization trail is recording. **Met** on 2026-12-08.
+
+Order: **0** environment → **1** init → **2** plan → **3** apply → **4** verify the structure →
+**5** enable the SCP policy type (CLI) → **6** verify. Step **7** is the rollback.
+
+The blocks follow the [2A.4 rules](#phase-2a4--organization-trail): bash from the repository
+root, one block at a time, each change in a `( ... )` subshell with `set -euo pipefail`, an
+STS account check, and one action. **Run the next block only if the previous one ended
+without an error.**
+
+### Step 0 — Environment and account emails
+
+**0a. Account emails, names, and tags (read-only).** The account imports need each account's
+current root email. This block reads it with `organizations describe-account` under
+`cloudguard-readonly-mgmt`. If `.env.local` lacks a real value, the block writes it there,
+replacing any placeholder line. It shows the email masked: first letter and domain only.
+It also checks two things:
+- each account's current name equals the name in `main.tf` (`Security`, `Lab`)
+- the account's existing tag keys, which it prints
+
+```bash
+( set -euo pipefail
+  set -a; . ./.env.local; set +a
+  for acct in SECURITY:Security LAB:Lab; do
+    key="${acct%%:*}"; want="${acct#*:}"
+    id_var="CLOUDGUARD_${key}_ACCOUNT_ID"; email_var="CLOUDGUARD_${key}_ACCOUNT_EMAIL"
+    id="${!id_var}"; [[ "$id" =~ ^[0-9]{12}$ ]]
+    IFS=$'\t' read -r name email < <(aws organizations describe-account --profile cloudguard-readonly-mgmt \
+      --account-id "$id" --query 'Account.[Name,Email]' --output text)
+    [[ "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]
+    if ! grep -q "^${email_var}=\"[^<\"]" .env.local; then
+      sed -i "/^${email_var}=/d" .env.local
+      printf '%s="%s"\n' "$email_var" "$email" >> .env.local
+    fi
+    set -a; . ./.env.local; set +a
+    [ "${!email_var}" = "$email" ] || { echo "$email_var in .env.local differs from the account's current email. Fix .env.local." >&2; exit 1; }
+    tags="$(aws organizations list-tags-for-resource --profile cloudguard-readonly-mgmt --resource-id "$id" \
+      --query 'Tags[].Key' --output text)"
+    printf '…%s  name=[%s] expected=[%s]  email=%s  existing tag keys=[%s]\n' \
+      "${id: -4}" "$name" "$want" "$(printf '%s' "$email" | sed -E 's/^(.)[^@]*(@.*)$/\1…\2/')" "$tags"
+    [ "$name" = "$want" ] || { echo "Name differs from main.tf. Stop. Don't rename the account; change main.tf in a reviewed commit." >&2; exit 1; }
+  done
+)
+```
+
+- **A name mismatch** stops the block. Don't rename the account to fit the code. Change the
+  `name` in `main.tf` through a reviewed commit, so the plan shows no rename.
+- **Existing tag keys**, if any, are a warning. The root sets only the four default tags, so
+  the plan would show any other existing tag being removed. Record the keys and stop at
+  step 2 if the plan removes them.
+
+**0b. Load the environment.** This block has no subshell, because later blocks need these
+values. Its first line clears variables left over from earlier sessions: a stray `TF_VAR_*`
+or `AWS_PROFILE` from another account would otherwise feed a plan or a CLI call the wrong
+value.
+
+```bash
+unset TF_VAR_expected_account_id TF_VAR_management_account_id TF_VAR_organization_id TF_VAR_log_bucket_name TF_VAR_security_account_id TF_VAR_lab_account_id TF_VAR_security_account_email TF_VAR_lab_account_email AWS_PROFILE
+set -a; . ./.env.local; set +a
+BOOT="$PWD/terraform/bootstrap/state-backend"   # holds the Git-ignored backend.<account>.hcl files
+R=terraform/organization/structure
+TRAIL_ARN="arn:aws:cloudtrail:us-east-2:${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID}:trail/cloudguard-org-trail"
+ROOT_ID="$(aws organizations list-roots --profile cloudguard-readonly-mgmt --query 'Roots[0].Id' --output text)"
+if [[ "$ROOT_ID" =~ ^r-[0-9a-z]{4,32}$ ]]; then echo "root r-…${ROOT_ID: -2}"; else echo "ROOT_ID lookup failed. Stop."; fi
+echo "mgmt …${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID: -4}  security …${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4}  lab …${CLOUDGUARD_LAB_ACCOUNT_ID: -4}"
+```
+
+**0c. Lock-file check.** This is the same `lockcheck` as
+[2A.4 step 0](#step-0--environment), repeated so this section stands alone. It must print
+`new hashes in …: 0` and succeed, or **stop** (HCSEC-2026-64 freeze).
+
+```bash
+lockcheck() {
+  local n
+  n="$(comm -23 \
+        <(grep -ohE '"(h1|zh):[^"]+"' "$1/.terraform.lock.hcl" | sort -u) \
+        <(for r in packer-build wazuh-artifacts wazuh-runtime-identity wazuh-project; do
+            git show "HEAD:terraform/$r/.terraform.lock.hcl"; done | grep -oE '"(h1|zh):[^"]+"' | sort -u) \
+      | wc -l)"
+  echo "new hashes in $1: $n"
+  [ "$n" -eq 0 ] && git diff --quiet -- "$1/.terraform.lock.hcl"
+}
+```
+
+### Step 1 — Init and lock-file check (Management)
+
+State goes to Management's state bucket under the key
+`organization/structure/terraform.tfstate`. The block reuses the bootstrap root's Git-ignored
+`backend.management.hcl` and overrides the key.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  terraform -chdir="$R" init -reconfigure -input=false \
+    -backend-config="$BOOT/backend.management.hcl" \
+    -backend-config="key=organization/structure/terraform.tfstate"
+  lockcheck "$R"
+)
+```
+
+### Step 2 — Plan to a file
+
+The saved plan holds the account emails in plain text. `*.tfplan` is Git-ignored, and step 3
+deletes the file after the apply.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  export TF_VAR_expected_account_id="$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  export TF_VAR_security_account_id="$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  export TF_VAR_lab_account_id="$CLOUDGUARD_LAB_ACCOUNT_ID"
+  export TF_VAR_security_account_email="$CLOUDGUARD_SECURITY_ACCOUNT_EMAIL"
+  export TF_VAR_lab_account_email="$CLOUDGUARD_LAB_ACCOUNT_EMAIL"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$TF_VAR_expected_account_id"
+  terraform -chdir="$R" plan -input=false -out=structure.tfplan
+)
+```
+
+Review the plan before applying. Expect:
+- exactly **`Plan: 2 to import, 5 to add, 2 to change, 0 to destroy.`**
+- five OUs created: `Security`, `Sandbox`, and `Workloads` under the root, and
+  `NonProduction` and `Production` under Workloads
+- `aws_organizations_account.security` and `.lab`, each imported and "updated in-place".
+  The only changes are:
+  - `parent_id`, from the root ID to `(known after apply)`, which is the new OU
+  - the four default tags added in `tags_all`
+- no change to `name`. `email` is sensitive: an unchanged email shows no line, and a changed
+  one shows `~ email = (sensitive value)`, which is a stop.
+- no "must be replaced", "forces replacement", or destroy
+- no warning from `check "trusted_access_intact"`
+
+One possible extra is acceptable: `close_on_deletion` or `create_govcloud` shown being set to
+`false` on an imported account. These are Terraform-only arguments that make no API call.
+This exception is unverified; record whether it appears.
+
+**Stop on anything else.** Don't apply. Delete the plan file and record the output.
+
+### Step 3 — Apply the saved plan
+
+The block prints the UTC time **before** the apply. Record it as `START_TIME` for step 6e.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  date -u +%Y-%m-%dT%H:%M:%SZ   # record as START_TIME for step 6e
+  terraform -chdir="$R" apply -input=false structure.tfplan
+  rm "$R/structure.tfplan"
+)
+```
+
+If the apply fails part-way, don't retry blindly. Run a new plan (step 2). Terraform records
+what it completed, so the new plan shows only what's left.
+
+### Step 4 — Verify the structure (read-only)
+
+Expect `Sandbox Security Workloads` under the root and `NonProduction Production` under
+Workloads. The block fails unless Security's parent is the Security OU, Lab's is the Sandbox
+OU, and Management's is still the root.
+
+```bash
+( set -euo pipefail
+  p=cloudguard-readonly-mgmt
+  ou_names() { aws organizations list-organizational-units-for-parent --profile "$p" --parent-id "$1" \
+                 --query 'sort(OrganizationalUnits[].Name)' --output text; }
+  parent_of() { aws organizations list-parents --profile "$p" --child-id "$1" --query 'Parents[0].[Type,Id]' --output text; }
+  echo "root: $(ou_names "$ROOT_ID")"
+  W="$(aws organizations list-organizational-units-for-parent --profile "$p" --parent-id "$ROOT_ID" \
+        --query "OrganizationalUnits[?Name=='Workloads'].Id | [0]" --output text)"
+  echo "Workloads: $(ou_names "$W")"
+  for pair in "Security:$CLOUDGUARD_SECURITY_ACCOUNT_ID" "Sandbox:$CLOUDGUARD_LAB_ACCOUNT_ID"; do
+    want="${pair%%:*}"; id="${pair#*:}"
+    read -r type pid < <(parent_of "$id")
+    [ "$type" = ORGANIZATIONAL_UNIT ]
+    got="$(aws organizations describe-organizational-unit --profile "$p" --organizational-unit-id "$pid" \
+            --query OrganizationalUnit.Name --output text)"
+    echo "account …${id: -4}: parent OU $got (expect $want)"; [ "$got" = "$want" ]
+  done
+  read -r type pid < <(parent_of "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID")
+  echo "management …${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID: -4}: parent $type (expect ROOT)"; [ "$type" = ROOT ]
+)
+```
+
+### Step 5 — Enable the SCP policy type (CLI, Management, one-time)
+
+[D-027](DECISIONS.md#d-027--organization-management-boundary) keeps policy types out of
+Terraform, so this is a reviewed CLI step.
+
+**Expected effect:** AWS attaches the managed `FullAWSAccess` SCP to the root, every OU, and
+every account. Effective permissions don't change. No custom SCP is created or attached here;
+that's 2A.7.
+
+**5a. Pre-check (read-only).** Expect no output: no policy type is enabled yet. If
+`SERVICE_CONTROL_POLICY ENABLED` appears, skip 5b and record it.
+
+```bash
+aws organizations list-roots --profile cloudguard-readonly-mgmt \
+  --query 'Roots[0].PolicyTypes[].[Type,Status]' --output text
+```
+
+**5b. Enable.** The block re-checks the root ID and that the SCP type isn't enabled. Expect
+`SERVICE_CONTROL_POLICY` with `PENDING_ENABLE` or `ENABLED`.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  test "$(aws organizations list-roots --query 'Roots[0].Id' --output text)" = "$ROOT_ID"
+  test -z "$(aws organizations list-roots --query "Roots[0].PolicyTypes[?Type=='SERVICE_CONTROL_POLICY'].Status" --output text)"
+  aws organizations enable-policy-type --root-id "$ROOT_ID" --policy-type SERVICE_CONTROL_POLICY \
+    --query 'Root.PolicyTypes[].[Type,Status]' --output text
+)
+```
+
+- **Rollback:** `aws organizations disable-policy-type --root-id "$ROOT_ID" --policy-type
+  SERVICE_CONTROL_POLICY`, under `cloudguard-admin`. Do this **only while no custom SCP is
+  attached**. Disabling the type detaches every SCP, so after 2A.7 it would silently remove
+  the guardrails.
+
+### Step 6 — Verify after enablement
+
+Use the read-only profile unless stated. If one is denied, re-run that single command under
+`cloudguard-admin` and record that the admin profile was needed.
+
+**6a. The SCP type is enabled.** Expect `SERVICE_CONTROL_POLICY ENABLED`. If it still says
+`PENDING_ENABLE`, wait a minute and repeat.
+
+```bash
+aws organizations list-roots --profile cloudguard-readonly-mgmt \
+  --query 'Roots[0].PolicyTypes[].[Type,Status]' --output text
+```
+
+**6b. `FullAWSAccess` is attached everywhere.** The block checks the root, all five OUs, and
+the Security and Lab accounts, 8 targets in all. It fails unless each has exactly
+`FullAWSAccess`.
+
+```bash
+( set -euo pipefail
+  p=cloudguard-readonly-mgmt
+  W="$(aws organizations list-organizational-units-for-parent --profile "$p" --parent-id "$ROOT_ID" \
+        --query "OrganizationalUnits[?Name=='Workloads'].Id | [0]" --output text)"
+  targets=("root:$ROOT_ID")
+  while IFS=$'\t' read -r name id; do targets+=("OU $name:$id"); done < <(
+    aws organizations list-organizational-units-for-parent --profile "$p" --parent-id "$ROOT_ID" \
+      --query 'OrganizationalUnits[].[Name,Id]' --output text
+    aws organizations list-organizational-units-for-parent --profile "$p" --parent-id "$W" \
+      --query 'OrganizationalUnits[].[Name,Id]' --output text)
+  targets+=("account Security:$CLOUDGUARD_SECURITY_ACCOUNT_ID" "account Lab:$CLOUDGUARD_LAB_ACCOUNT_ID")
+  for t in "${targets[@]}"; do
+    s="$(aws organizations list-policies-for-target --profile "$p" --target-id "${t##*:}" \
+          --filter SERVICE_CONTROL_POLICY --query 'Policies[].Name' --output text)"
+    echo "${t%%:*}: $s"; [ "$s" = FullAWSAccess ]
+  done
+  echo "targets: ${#targets[@]} (expect 8)"; [ "${#targets[@]}" -eq 8 ]
+)
+```
+
+**6c. Access still works.** Every one of the eight CLI profiles must still return its role.
+The block shows the masked account and the role name only. The full ARN ends in the session
+name, which can be the operator's sign-in name.
+
+```bash
+for p in cloudguard-admin security-admin lab-admin security lab \
+         cloudguard-readonly-mgmt cloudguard-readonly-security cloudguard-readonly-lab; do
+  if out="$(aws sts get-caller-identity --profile "$p" --query '[Account,Arn]' --output text 2>&1)"; then
+    read -r acct arn <<<"$out"
+    printf '%-30s …%s %s\n' "$p" "${acct: -4}" "$(printf '%s' "$arn" | sed -E 's#^.*:assumed-role/([^/]+)/.*$#\1#')"
+  else
+    printf '%-30s FAILED: %s\n' "$p" "$out"
+  fi
+done
+```
+
+Then run one harmless read per account. Expect a number, a number, and `ALL`, with no
+`AccessDenied`.
+
+```bash
+aws ec2 describe-vpcs --profile lab-admin --region us-east-2 --query 'length(Vpcs)' --output text
+aws s3api list-buckets --profile security-admin --query 'length(Buckets)' --output text
+aws organizations describe-organization --profile cloudguard-admin --query Organization.FeatureSet --output text
+```
+
+**6d. D-024 and D-025 are intact.** The block fails unless Security is still the IAM
+delegated administrator and the trail is still logging. It also prints the trusted
+principals. Expect `cloudtrail.amazonaws.com iam.amazonaws.com sso.amazonaws.com`.
+
+```bash
+( set -euo pipefail
+  p=cloudguard-readonly-mgmt
+  d="$(aws organizations list-delegated-administrators --profile "$p" --service-principal iam.amazonaws.com \
+        --query 'DelegatedAdministrators[].Id' --output text)"
+  echo "iam delegated admin: …${d: -4} (expect …${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4})"
+  [ "$d" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID" ]
+  echo "trusted access: $(aws organizations list-aws-service-access-for-organization --profile "$p" \
+        --query 'sort(EnabledServicePrincipals[].ServicePrincipal)' --output text)"
+  l="$(aws cloudtrail get-trail-status --profile "$p" --region us-east-2 --name "$TRAIL_ARN" \
+        --query IsLogging --output text)"
+  echo "trail IsLogging: $l"; [ "$l" = True ]
+)
+```
+
+**6e. CloudTrail recorded the changes.** Organizations is a global service, and its events
+are recorded in `us-east-1`. Set `START_TIME` to the time printed in step 3. Events can take
+up to about 15 minutes to appear. Expect `CreateOrganizationalUnit: 5`, `MoveAccount: 2`, and
+`EnablePolicyType: 1`.
+
+```bash
+START_TIME=2026-01-01T00:00:00Z   # replace with the time from step 3
+for ev in CreateOrganizationalUnit MoveAccount EnablePolicyType; do
+  n="$(aws cloudtrail lookup-events --profile cloudguard-readonly-mgmt --region us-east-1 \
+        --lookup-attributes "AttributeKey=EventName,AttributeValue=$ev" \
+        --start-time "$START_TIME" --query 'length(Events)' --output text)"
+  echo "$ev: $n"
+done
+```
+
+`lookup-events` reads Management's event history. The organization trail delivers the same
+management events to the Security log bucket, under
+`AWSLogs/<ORG_ID>/<MANAGEMENT_ACCOUNT_ID>/CloudTrail/us-east-1/`.
+
+Record the results in [CURRENT_STATE.md](CURRENT_STATE.md): the plan summary, the structure,
+the policy type, the 8 attachments, the access checks, D-024 and D-025, the event counts, and
+which profile each check used.
+
+### Step 7 — Rollback
+
+Undo in reverse order. Each step is a separately authorized change with its own evidence.
+1. **Disable the SCP policy type** (step 5 rollback), only while no custom SCP is attached.
+2. **Move the accounts back to the root.**
+   - In a reviewed change, set both accounts' `parent_id` to `local.root_id` in `main.tf`.
+   - Plan (step 2). Expect **0 to add, 2 to change, 0 to destroy**.
+   - Apply (step 3).
+3. **Delete the OUs**, only if needed. Organizations deletes only empty OUs.
+   - Remove their `prevent_destroy` in a reviewed change.
+   - Plan, expecting **5 to destroy** and nothing else.
+   - Apply.
+
+**Never let Terraform destroy an `aws_organizations_account`.** To stop managing an account,
+replace its resource with a `removed` block with `lifecycle { destroy = false }` (see the
+[root README](../terraform/organization/structure/README.md#rollback)).
+
+---
+
 ## 0. Prerequisites
 
 | Requirement | Check | Status (operator workstation, 2026-09-06) |

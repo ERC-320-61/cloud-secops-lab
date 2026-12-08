@@ -28,8 +28,9 @@ layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Pa
 | [terraform/bootstrap/state-backend/](../terraform/bootstrap/state-backend/README.md) | Each account, run once ([D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)) | Persistent | Applied in Security, Lab, and Management |
 | [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) | **Security** ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)) | Persistent | Applied and verified (2026-12-07/08) |
 | [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) | **Management** (D-025) | Persistent. Applied after the log bucket. | Applied and verified (2026-12-08) |
+| [terraform/organization/structure/](../terraform/organization/structure/README.md) | **Management** ([D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement), [D-027](DECISIONS.md#d-027--organization-management-boundary)) | Persistent. Applied after the trail is recording. | Code delivered, not applied |
 
-All three keep their state in the owning account's D-026 state bucket.
+All four keep their state in the owning account's D-026 state bucket.
 
 > **Phase 1 account foundation (historical D-014).** The persistent Packer build stack is live in Security
 > (`security` workspace), and the private golden AMI `ami-0c65176e77736e736` is available
@@ -233,6 +234,14 @@ accounts sat directly under the root, with no OUs and no enabled policy types.
   organization trail in place first. It has been logging since 2026-12-08.
 - 2A.5 creates the OUs, moves Security and Lab, and enables the SCP policy type. AWS's
   `FullAWSAccess` stays attached, and baseline guardrails are added as deny-style SCPs.
+  The code is delivered, not applied.
+- **Management boundary
+  ([D-027](DECISIONS.md#d-027--organization-management-boundary)).** Terraform
+  (`terraform/organization/structure/`) owns the OUs and the OU placement of member accounts.
+  Existing accounts are imported with `prevent_destroy`. The organization resource itself
+  isn't in Terraform: trusted service access, enabled policy types, and the feature set
+  change only through reviewed CLI steps. That keeps the `cloudtrail`, `iam`, and `sso`
+  trusted principals out of any Terraform list that could disable them.
 - 2A.7 pilots the baseline SCPs on the Sandbox OU.
 - 2A.8 creates Development, QA, and Production directly into their OUs.
 - The Management account stays at the root. SCPs and RCPs don't apply to it.

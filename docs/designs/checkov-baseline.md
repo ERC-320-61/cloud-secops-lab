@@ -53,3 +53,10 @@ Same checkov 3.4.14 command, run locally on 2026-12-07 against the
 
 **Updated summary:** 11 fix later and 18 accepted. These additions don't block 2A.4: the trail
 and bucket implement D-025 as decided.
+
+## Phase 2A.5 additions (organization structure root)
+
+Same checkov 3.4.14 command, run locally on 2026-12-08 with
+`terraform/organization/structure/` added. It adds **no findings**: 1 check passed on the new
+root, so the whole tree is now **150 passed, 29 failed**. The table above is unchanged at 11
+fix later and 18 accepted.
