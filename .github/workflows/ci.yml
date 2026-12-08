@@ -68,6 +68,8 @@ jobs:
           tflint_version: ${{ env.TFLINT_VERSION }}
       - name: tflint --init (AWS ruleset pinned in .tflint.hcl)
         run: tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: tflint, per root
         run: |
           set -euo pipefail
@@ -109,6 +111,8 @@ jobs:
           version: ${{ env.PACKER_VERSION }}
       - name: packer init
         run: packer init .
+        env:
+          PACKER_GITHUB_API_TOKEN: ${{ github.token }}
       - name: packer fmt
         run: packer fmt -check -diff .
       # All-zeros placeholders: validation needs 12-digit values, never real ones.
