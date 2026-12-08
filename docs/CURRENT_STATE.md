@@ -15,7 +15,7 @@
 | --- | --- |
 | Last updated | 2026-12-08 |
 | Latest work | [Phase 2A.5 organization structure code](#phase-2a5-organization-structure-code-2026-12-08): the new Management root `terraform/organization/structure/` (five OUs, with the Security and Lab accounts imported and moved), decision [D-027](DECISIONS.md#d-027--organization-management-boundary) (the organization resource stays out of Terraform), the [runbook procedure](RUNBOOK.md#phase-2a5--organization-structure) including the SCP-type CLI step, and CI wiring. **Nothing applied.** Before it: [Phase 2A.4 organization trail applied](#phase-2a4-organization-trail-applied-2026-12-0708): the operator enabled CloudTrail trusted access, applied the Security log bucket and the Management organization trail from reviewed saved plans, and verified logging, delivery from all three accounts, member-account visibility, digest validation, and two deny tests. The trail `cloudguard-org-trail` has been logging since 2026-12-08T03:39:53Z. Before that, the same day: the [2A.4 code](#phase-2a4-organization-trail-code-2026-12-07), the [HCSEC-2026-64 response](#hcsec-2026-64-response-2026-12-07) (freeze in place), and the [D-026 bootstraps](#d-026-state-backends-bootstrapped-2026-12-07). |
-| Git closeout | `main` is `09c4ea3`. It merged PR #7 (`chore/2a4-trail-record`: the 2A.4 apply record) and PR #8 (`fix/ci-github-token`: authenticated tflint and Packer plugin downloads in CI). The 2A.5 code is one local commit on `feat/2a5-org-structure`, branched from `09c4ea3`. The operator pushes it. |
+| Git closeout | `main` is `2491276`, which merged PR #9 (`feat/2a5-org-structure`: the 2A.5 root, D-027, and the runbook procedure). Before it, PR #7 (the 2A.4 apply record) and PR #8 (authenticated tflint and Packer plugin downloads in CI). The [pre-apply tag fix](#phase-2a5-organization-structure-code-2026-12-08) is one local commit on `fix/2a5-account-tags`, branched from `2491276`. The operator pushes it. |
 | Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.4 complete (the 2A.3 gate is met; 2A.4 applied and verified 2026-12-08). 2A.5 code is delivered; its apply awaits authorization. 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
 | Accounts | Management, Security, and Lab exist, all directly under the organization root with no OUs (verified 2026-12-07). The D-023 OU structure is coded in `terraform/organization/structure/` but not created (2A.5). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
@@ -96,12 +96,23 @@ failed, [baseline](designs/checkov-baseline.md) unchanged).
     names to be exactly `Security` and `Lab`. Discovery didn't record the names; step 0
     checks them.
   - Any existing account tags would show as removals, because the root sets only the default
-    tags. Step 0 prints existing tag keys.
+    tags. Step 0 prints existing tag keys. Resolved: see the pre-apply fix below.
   - `close_on_deletion` and `create_govcloud` might show as set to `false` on import. These
     are Terraform-only arguments, and the runbook lists this as the one acceptable extra.
 - Whether `CloudGuardReadOnly` (`SecurityAudit`) can call `cloudtrail lookup-events` and every
   `organizations` read used in steps 4–6. The runbook falls back to `cloudguard-admin` and has
   the operator record it.
+
+**Pre-apply fix (2026-12-08, `fix/2a5-account-tags`).** Nothing applied.
+- **Decision: account tags.** Security and Lab carry a hand-applied, misspelled `Enviornment`
+  tag. Each account resource now declares `Environment` with the same value (`Security`,
+  `Lab`). The first apply deliberately removes `Enviornment` and adds `Environment`. The plan
+  counts are unchanged.
+- **Orphaned state lock.** On 2026-12-08 an operator run failed with "Error acquiring the
+  state lock … 412 PreconditionFailed". The lock was the run's own, left behind when the S3
+  lock upload was retried. It's cleared with `terraform force-unlock` after `pgrep -a
+  terraform` shows no process
+  ([runbook](RUNBOOK.md#troubleshooting--orphaned-state-lock-412-preconditionfailed)).
 
 ### Phase 2A.4 organization trail applied (2026-12-07/08)
 

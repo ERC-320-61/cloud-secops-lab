@@ -53,7 +53,9 @@ Account settings:
   this before any plan.
 
 All resources get the default tags `Project`, `Purpose = org-structure`, `Lifecycle`, and
-`ManagedBy`.
+`ManagedBy`. The two accounts also declare `Environment` (`Security`, `Lab`). Before
+Terraform they carried a hand-applied, misspelled `Enviornment` key with the same values. The
+first apply deliberately replaces it with the correct spelling.
 
 The `check "trusted_access_intact"` block reads the organization data source. It warns at plan
 time if `cloudtrail`, `iam`, or `sso` trusted access is missing. It never changes anything.
