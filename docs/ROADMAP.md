@@ -11,7 +11,7 @@ capabilities, **Validated** evidence, and **Deferred** scope.
 | --- | --- | --- |
 | 0 | Repository / Project Foundation | Complete |
 | 1 | Private Wazuh Platform | Complete |
-| 2A | Multi-Account Governance & Identity Engineering | In progress (2A.1–2A.4 complete; 2A.5 code delivered, apply pending) |
+| 2A | Multi-Account Governance & Identity Engineering | In progress (2A.1–2A.5 complete; 2A.6 next) |
 | 2B | AWS Security Sources & Centralized Telemetry | Planned |
 | 3 | Hybrid Security Data Integration | Planned |
 | 4 | Selective Automated Response | Planned |
@@ -152,7 +152,7 @@ Security resources and the retained Management rollback artifacts were verified 
 
 **Prerequisites and dependencies.**
 - Completed Phase 0 and Phase 1 foundation and the approved six-account direction.
-- 2A.1, 2A.2, and 2A.4 are complete, and the 2A.3 gate is met. The order below follows
+- 2A.1, 2A.2, 2A.4, and 2A.5 are complete, and the 2A.3 gate is met. The order below follows
   [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement),
   [D-024](DECISIONS.md#d-024--centralized-root-access-and-iam-delegated-administration), and
   [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a).
@@ -164,7 +164,7 @@ Security resources and the retained Management rollback artifacts were verified 
 | **2A.2 OU design and decisions — Complete** | OU structure, SCP inheritance, pilot target, and workload placement (D-023). Centralized root access and IAM delegation (D-024). Minimal organization trail (D-025). |
 | **2A.3 IaC safety baseline — Gate met** | Backup verified, [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends) backends live in Security, Lab, and Management, and CI required on `main` (2026-12-07, [record](CURRENT_STATE.md#d-026-state-backends-bootstrapped-2026-12-07)). New Phase 2A roots may now be applied, each with its own authorization. Follow-ups stay open; see the bullets below this table. |
 | **2A.4 Minimal organization trail (D-025) — Complete (2026-12-08)** | Two roots on the new state backends: first [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) in Security, then [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) in Management. Applied by the operator from reviewed saved plans; the trail `cloudguard-org-trail` has been logging since 2026-12-08T03:39:53Z. Logging, delivery from all three accounts, member-account visibility, digest validation, and two deny tests are verified ([record](CURRENT_STATE.md#phase-2a4-organization-trail-applied-2026-12-0708), [procedure](RUNBOOK.md#phase-2a4--organization-trail)). Follow-ups, each separately authorized: retire the stopped `app-logging` trail and its bucket, key, and log group (runbook step 6); optionally re-run `validate-logs` after the first hourly digests. |
-| **2A.5 Organization structure (D-023, D-027) — Code delivered; apply pending authorization** | Create the Security, Sandbox, Workloads, NonProduction, and Production OUs. Move Security and Lab. Enable the SCP policy type, keeping `FullAWSAccess` attached. Record the rollback procedure. Root [terraform/organization/structure/](../terraform/organization/structure/README.md) in Management (OUs, and imported Security and Lab accounts) and the SCP-type CLI step are written and statically checked (2026-12-08); nothing applied. [D-027](DECISIONS.md#d-027--organization-management-boundary) keeps `aws_organizations_organization` out of Terraform. Procedure: [RUNBOOK](RUNBOOK.md#phase-2a5--organization-structure). |
+| **2A.5 Organization structure (D-023, D-027) — Complete (2026-12-08)** | Created the Security, Sandbox, Workloads, NonProduction, and Production OUs. Moved Security to the Security OU and Lab to the Sandbox OU; Management stays at the root. Enabled the SCP policy type, with only `FullAWSAccess` attached. Applied by the operator from a reviewed saved plan with root [terraform/organization/structure/](../terraform/organization/structure/README.md) (Security and Lab imported), plus a reviewed CLI step for the policy type. [D-027](DECISIONS.md#d-027--organization-management-boundary) keeps `aws_organizations_organization` out of Terraform. Structure, attachments, access, D-024 and D-025 verified ([record](CURRENT_STATE.md#phase-2a5-organization-structure-applied-2026-12-0708), [procedure](RUNBOOK.md#phase-2a5--organization-structure), rollback in runbook step 7). Follow-up: confirm the `EnablePolicyType` event in the trail. |
 | 2A.6 Root access verification and break-glass (D-024) | Confirm the member-account root credential state. Decide the `OrganizationAccountAccessRole` posture. Delete the Management IAM user's inactive access key and set an account password policy. Test break-glass through the Management root user. |
 | 2A.7 Baseline SCP pilot | Reviewed deny-style baseline guardrails, piloted on the Sandbox OU (Lab). Record inheritance, exceptions, allow and deny results, and the rollback procedure. Must be complete before 2A.8. |
 | 2A.8 Development, QA, and Production provisioning | Three member accounts with reviewed owners, created directly into their target OUs with the validated baseline guardrails already attached, and the 2A.6 `OrganizationAccountAccessRole` posture applied. |
@@ -235,7 +235,7 @@ backup is verified, the backend design and live backends are in place, and CI is
   baseline CI runs on the repository before any new 2A root is applied. **Met 2026-12-07.**
 - Organization trail recording before the first OU or policy-type change. **Met 2026-12-08.**
 - OUs created, Security and Lab placed, and the SCP policy type enabled with
-  `FullAWSAccess` retained.
+  `FullAWSAccess` retained. **Met 2026-12-08.**
 - Member-account root credential state verified, the `OrganizationAccountAccessRole`
   posture decided, and the break-glass procedure tested.
 - Baseline SCPs validated in the Sandbox OU pilot before Development, QA, and Production

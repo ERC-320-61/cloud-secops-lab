@@ -14,12 +14,12 @@
 | Field | Value |
 | --- | --- |
 | Last updated | 2026-12-08 |
-| Latest work | [Phase 2A.5 organization structure code](#phase-2a5-organization-structure-code-2026-12-08): the new Management root `terraform/organization/structure/` (five OUs, with the Security and Lab accounts imported and moved), decision [D-027](DECISIONS.md#d-027--organization-management-boundary) (the organization resource stays out of Terraform), the [runbook procedure](RUNBOOK.md#phase-2a5--organization-structure) including the SCP-type CLI step, and CI wiring. **Nothing applied.** Before it: [Phase 2A.4 organization trail applied](#phase-2a4-organization-trail-applied-2026-12-0708): the operator enabled CloudTrail trusted access, applied the Security log bucket and the Management organization trail from reviewed saved plans, and verified logging, delivery from all three accounts, member-account visibility, digest validation, and two deny tests. The trail `cloudguard-org-trail` has been logging since 2026-12-08T03:39:53Z. Before that, the same day: the [2A.4 code](#phase-2a4-organization-trail-code-2026-12-07), the [HCSEC-2026-64 response](#hcsec-2026-64-response-2026-12-07) (freeze in place), and the [D-026 bootstraps](#d-026-state-backends-bootstrapped-2026-12-07). |
-| Git closeout | `main` is `2491276`, which merged PR #9 (`feat/2a5-org-structure`: the 2A.5 root, D-027, and the runbook procedure). Before it, PR #7 (the 2A.4 apply record) and PR #8 (authenticated tflint and Packer plugin downloads in CI). The [pre-apply tag fix](#phase-2a5-organization-structure-code-2026-12-08) is one local commit on `fix/2a5-account-tags`, branched from `2491276`. The operator pushes it. |
-| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.4 complete (the 2A.3 gate is met; 2A.4 applied and verified 2026-12-08). 2A.5 code is delivered; its apply awaits authorization. 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
-| Accounts | Management, Security, and Lab exist, all directly under the organization root with no OUs (verified 2026-12-07). The D-023 OU structure is coded in `terraform/organization/structure/` but not created (2A.5). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
+| Latest work | [Phase 2A.5 organization structure applied](#phase-2a5-organization-structure-applied-2026-12-0708): the operator imported Security and Lab, created the five D-023 OUs, moved Security to the Security OU and Lab to the Sandbox OU (applied about 2026-12-08T05:57Z), and enabled the SCP policy type with only `FullAWSAccess` attached (06:06:24Z). Verified: the structure, the 8 `FullAWSAccess` attachments, all eight CLI profiles, D-024 and D-025 intact, and the trail recording the changes. Before it: the [2A.5 code](#phase-2a5-organization-structure-code-2026-12-08) with [D-027](DECISIONS.md#d-027--organization-management-boundary), the pre-apply tag fix (PR #10), and the [2A.4 apply](#phase-2a4-organization-trail-applied-2026-12-0708). |
+| Git closeout | `main` is `c7a00e5`, which merged PR #10 (`fix/2a5-account-tags`: the `Environment` tag fix). Before it, PR #9 (the 2A.5 root, D-027, and the runbook procedure). This apply record is one local commit on `chore/2a5-structure-record`, branched from `c7a00e5`. The operator pushes it. |
+| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.5 complete (the 2A.3 gate is met; 2A.4 applied 2026-12-08; 2A.5 applied 2026-12-08). 2A.6 is next. 2A.3 follow-ups, the 2A.4 `app-logging` retirement, and the 2A.5 `EnablePolicyType` event check stay open, each separately authorized.** |
+| Accounts | Management stays at the organization root. Security is in the Security OU and Lab in the Sandbox OU (D-023, applied 2026-12-08). The Workloads OU, with NonProduction and Production under it, is empty. The SCP policy type is enabled with only `FullAWSAccess` attached; there are no custom SCPs. Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
-| Next task | [2A.5 apply (operator)](#exact-next-logical-task): environment → init → plan (**2 to import, 5 to add, 2 to change, 0 to destroy**) → apply → verify → enable the SCP policy type → verify. Each AWS change needs explicit authorization. See [Do NOT work on yet](#do-not-work-on-yet). |
+| Next task | [2A.6 root access verification and break-glass (D-024)](#exact-next-logical-task): confirm member-account root credential state, decide the `OrganizationAccountAccessRole` posture, delete the Management IAM user's inactive access key and set an account password policy, and test break-glass through the Management root user. Each AWS change needs explicit authorization. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
@@ -29,10 +29,83 @@ Preserve the empty Lab runtime state and pre-teardown backup, all persistent sta
 backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
 Verify branch and working-tree state before any later Git integration.
 
+### Phase 2A.5 organization structure applied (2026-12-07/08)
+
+**How it ran.** The operator ran every step from merged `main` by following
+[RUNBOOK, Phase 2A.5](RUNBOOK.md#phase-2a5--organization-structure), with an STS account check
+before each AWS step. IDs are masked: Management …6328, Security …1976, Lab …1626; the root
+is `r-…` and OUs are `ou-…`.
+
+**Pre-apply.**
+- **Step 0a.** The account names matched `main.tf` (`Security`, `Lab`). Both accounts carried
+  a hand-applied, misspelled tag `Enviornment`, with the values `Security` and `Lab`. The
+  account emails were written to the Git-ignored `.env.local` from `describe-account`.
+- **Orphaned state lock.** The first plan attempt failed with an orphaned S3 lock: 412
+  `PreconditionFailed`, with Lock Info showing the operator's own run, created the same
+  second. `pgrep` confirmed no Terraform process, and the lock was removed with
+  `force-unlock`
+  ([runbook](RUNBOOK.md#troubleshooting--orphaned-state-lock-412-preconditionfailed)).
+- **Tag decision.** The first successful plan would have deleted the `Enviornment` tag. The
+  decision was to replace it with a correctly spelled `Environment` key, keeping the same
+  values (PR #10, merged as `c7a00e5`). The stale plan was discarded.
+
+**Step 1.** `lockcheck`: 0 new hashes.
+
+**Step 2, plan** (from `c7a00e5`).
+- `Plan: 2 to import, 5 to add, 2 to change, 0 to destroy.`
+- Per account: `parent_id` root → OU; tags `- Enviornment` and `+ Environment`, plus the
+  four default tags.
+- `~ email = (sensitive value)` with "The value is unchanged": a change of sensitivity only.
+- The extra `close_on_deletion = false` and `create_govcloud = false` **did** appear on both
+  imported accounts. That answers the runbook's open question.
+- No warning from the trusted-access check.
+
+**Step 3, apply.** Applied at about 2026-12-08T05:57Z. The plan file, which contained the
+emails, was deleted afterwards.
+
+**Step 4, structure** (read-only).
+- Under the root: the Security, Sandbox, and Workloads OUs. Under Workloads: NonProduction
+  and Production.
+- Parents: …1976 → Security OU, …1626 → Sandbox OU, …6328 → root.
+
+**Step 5, SCP policy type.** A pre-check showed no policy types enabled. The type was enabled
+at 2026-12-08T06:06:24Z with the CLI under `cloudguard-admin`. Its status went from
+`PENDING_ENABLE` to `ENABLED`.
+
+**Step 6, verification.**
+- **6a.** `SERVICE_CONTROL_POLICY ENABLED`.
+- **6b.** `FullAWSAccess` is attached to all 8 targets: the root, the 5 OUs, …1976, and
+  …1626.
+- **6c.** All eight CLI profiles return their expected SSO role. Under `lab-admin`,
+  `ec2 describe-vpcs` returned 1 VPC. Under `security-admin`, `s3api list-buckets` returned
+  3 buckets.
+- **6d.** Security is still the IAM delegated administrator (D-024), and the trail still has
+  `IsLogging = True` (D-025).
+- **6e.** The organization trail recorded the changes. This read the Management `us-east-1`
+  logs from the Security log bucket, under `security-admin`.
+
+  | Event | Recorded |
+  | --- | --- |
+  | `CreateOrganizationalUnit` | 5 OK, one per OU, plus 3 `ConcurrentModificationException` |
+  | `MoveAccount` | 2 OK |
+  | `TagResource` / `UntagResource` | 2 each: the tag fix |
+  | `EnablePolicyType` | Not yet delivered at the 06:13Z check (event time 06:06Z) |
+
+  - The 3 `ConcurrentModificationException` events were parallel creates that Organizations
+    refused and the provider retried automatically. No extra OUs exist (step 4).
+  - **Audit property.** The trail captured the failed attempts as well as the successes.
+    That's the intended property of the D-025 trail: refused calls are evidence too.
+  - **Follow-up:** confirm the `EnablePolicyType` event on a later read.
+
+**Result.** 2A.5 is complete. The D-023 structure is in place, Security and Lab sit in their
+OUs, and the SCP policy type is enabled with only `FullAWSAccess` attached. Effective
+permissions are unchanged. No custom SCP exists (2A.7).
+
 ### Phase 2A.5 organization structure code (2026-12-08)
 
-**Written, not applied.** No AWS CLI, `terraform` (including `init`, `fmt`, `validate`, and
-`plan`), or Packer command ran.
+**Written, not applied, at the time.** No AWS CLI, `terraform` (including `init`, `fmt`,
+`validate`, and `plan`), or Packer command ran in this task. The root was applied later; see
+[Phase 2A.5 organization structure applied](#phase-2a5-organization-structure-applied-2026-12-0708).
 
 **Decision.** [D-027](DECISIONS.md#d-027--organization-management-boundary), the organization
 management boundary (Accepted 2026-12-08):
@@ -87,7 +160,10 @@ failed, [baseline](designs/checkov-baseline.md) unchanged).
   applies `fmt`'s alignment rules found no issues; it also passes the existing fmt-clean
   roots. CI's `fmt -check` is the real check.
 
-**Unverified until the operator runs it.**
+**Unverified at the time.** The
+[apply](#phase-2a5-organization-structure-applied-2026-12-0708) resolved all of these: the
+names matched, the plan counts held, the tag key was replaced by PR #10, and the
+`close_on_deletion`/`create_govcloud` extra did appear.
 - `terraform init` and `validate` run only in CI. In particular, `validate` must accept the
   `import` blocks whose `id` is a variable (supported since Terraform 1.6).
 - **The exact plan counts.** The expected `2 to import, 5 to add, 2 to change, 0 to destroy`
@@ -103,7 +179,7 @@ failed, [baseline](designs/checkov-baseline.md) unchanged).
   `organizations` read used in steps 4–6. The runbook falls back to `cloudguard-admin` and has
   the operator record it.
 
-**Pre-apply fix (2026-12-08, `fix/2a5-account-tags`).** Nothing applied.
+**Pre-apply fix (2026-12-08, `fix/2a5-account-tags`, merged as PR #10 `c7a00e5`).**
 - **Decision: account tags.** Security and Lab carry a hand-applied, misspelled `Enviornment`
   tag. Each account resource now declares `Environment` with the same value (`Security`,
   `Lab`). The first apply deliberately removes `Enviornment` and adds `Environment`. The plan
@@ -1300,7 +1376,7 @@ to isn't being recreated).
 
 ## Planned capabilities
 
-- **Phase 2A:** Work items in order. 2A.1–2A.4 are complete.
+- **Phase 2A:** Work items in order. 2A.1–2A.5 are complete.
   1. Read-only discovery (2A.1). Complete.
   2. OU design and decisions D-023–D-025 (2A.2). Complete.
   3. IaC safety baseline (2A.3): state backup, backend and recovery, baseline CI, and the
@@ -1308,7 +1384,7 @@ to isn't being recreated).
   4. Minimal organization trail (2A.4, D-025). Complete (2026-12-08). The `app-logging`
      retirement is an open follow-up.
   5. Organization structure (2A.5): create the OUs, move Security and Lab, and enable the
-     SCP policy type. Code delivered (D-027); apply pending authorization.
+     SCP policy type. Complete (2026-12-08, D-027).
   6. Root access verification and break-glass (2A.6, D-024).
   7. Baseline SCP pilot on the Sandbox OU (2A.7).
   8. Development, QA, and Production provisioning into their target OUs (2A.8).
@@ -1440,56 +1516,43 @@ confirmed that all images and objects survived. Whether to prune older versions 
 
 ## Exact next logical task
 
-**2A.5 apply (operator): organization structure
-([D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement),
-[D-027](DECISIONS.md#d-027--organization-management-boundary)).** The code is delivered (see
-[Phase 2A.5 organization structure code](#phase-2a5-organization-structure-code-2026-12-08)).
-Follow [RUNBOOK, Phase 2A.5](RUNBOOK.md#phase-2a5--organization-structure) step by step. Each
-AWS change needs explicit operator authorization.
+**2A.6 — root access verification and break-glass
+([D-024](DECISIONS.md#d-024--centralized-root-access-and-iam-delegated-administration)).**
+- **Member-account root credentials.** Confirm the root credential state of Security and Lab:
+  password, access keys, signing certificates, and MFA. `SecurityAudit` can't read this
+  (2A.1 gap). It needs a centralized-root-access privileged task, run from Security, the IAM
+  delegated administrator.
+- **`OrganizationAccountAccessRole`.** It exists in Security and Lab and trusts Management
+  with no condition. Decide its posture (keep it with conditions, or remove it) before 2A.8
+  creates new accounts, and record the decision in DECISIONS.md.
+- **Management IAM user.** Delete its inactive access key and set an account password
+  policy.
+- **Break-glass.** Test break-glass access through the Management root user (MFA on), and
+  record the procedure.
 
-Prerequisites:
-- The 2A.5 PR is merged with all CI checks green, including `terraform fmt -check` and
-  `terraform validate` for the new root.
-- The organization trail is recording. **Met** on 2026-12-08
-  ([record](#phase-2a4-organization-trail-applied-2026-12-0708)), so every 2A.5 change lands in
-  durable audit evidence.
-- The HCSEC-2026-64 freeze holds. `lockcheck` must print 0 after `init`, or stop.
+Writing the 2A.6 procedure and decision is allowed now. Each AWS change (deleting the key,
+setting the password policy, changing the role, any root task) needs explicit operator
+authorization. Every action lands in the organization trail.
 
-Steps:
-0. **Environment** (read-only): fill and check the two account emails in `.env.local`, check
-   the account names are `Security` and `Lab`, note any existing account tags, load the
-   environment, and define `lockcheck`.
-1. **Init** (Management, `cloudguard-admin`) and `lockcheck`.
-2. **Plan to a file.** Expect **2 to import, 5 to add, 2 to change, 0 to destroy**. The only
-   account changes are `parent_id` (root → OU) and tags. No name or email change, no
-   replacement. Stop on anything else.
-3. **Apply** the saved plan. Record the start time.
-4. **Verify the structure** (read-only): the OU tree; Security in the Security OU, Lab in the
-   Sandbox OU, and Management still at the root.
-5. **Enable the SCP policy type** with the CLI (Management, one-time), after the pre-check.
-   AWS attaches `FullAWSAccess` everywhere, so effective permissions don't change.
-6. **Verify after enablement:**
-   - `SERVICE_CONTROL_POLICY ENABLED`
-   - `FullAWSAccess` on the root, all 5 OUs, and Security and Lab
-   - all eight CLI profiles and one read per account still work
-   - D-024 (Security is the IAM delegated administrator) and D-025 (`IsLogging` is true)
-     are intact
-   - CloudTrail recorded `CreateOrganizationalUnit`, `MoveAccount`, and `EnablePolicyType`
-7. Record the evidence here. Step 7 of the runbook is the rollback, if needed.
+Open 2A.5 follow-up, separately authorized; it doesn't block 2A.6:
+- Confirm that the organization trail delivered the `EnablePolicyType` event (event time
+  2026-12-08T06:06Z) with a later read
+  ([runbook step 6e](RUNBOOK.md#step-6--verify-after-enablement)).
 
 **Boundary reminder (D-027).** The organization resource is not in Terraform. If a later
 decision ever imports `aws_organizations_organization`, its `aws_service_access_principals`
 **must** keep `cloudtrail.amazonaws.com`, `iam.amazonaws.com`, and `sso.amazonaws.com`, and
-its `enabled_policy_types` must list every enabled type. Terraform disables anything missing
-from those lists. That would break the organization trail, IAM delegated administration
-(D-024), IAM Identity Center, or the SCPs.
+its `enabled_policy_types` must list every enabled type, now including
+`SERVICE_CONTROL_POLICY`. Terraform disables anything missing from those lists. That would
+break the organization trail, IAM delegated administration (D-024), IAM Identity Center, or
+the SCPs.
 
-Open 2A.4 follow-ups, each separately authorized; neither blocks 2A.5:
+Open 2A.4 follow-ups, each separately authorized; neither blocks 2A.6:
 - Retire the stopped `app-logging` trail
   ([runbook step 6](RUNBOOK.md#step-6--retire-the-stopped-app-logging-trail-design-only)).
 - Optionally re-run `validate-logs` (step 4d) after the first hourly digests, to cover log files.
 
-2A.3 follow-ups stay open. Each one is separately authorized and none blocks 2A.5:
+2A.3 follow-ups stay open. Each one is separately authorized and none blocks 2A.6:
 - Phase 1 state migration, one root at a time, after a fresh encrypted backup. It brings in
   the account guards, `backend.tf`, `prevent_destroy`, and the empty default security group
   from the [design](designs/2A3-iac-safety-baseline.md) and the
@@ -1523,18 +1586,19 @@ until its roadmap item is reached and explicitly authorized:
 - Changes to the 2A.4 organization trail, its log bucket, or CloudTrail trusted access; any
   other CloudTrail creation; and removal of the `app-logging` trail (runbook step 6). Each
   needs explicit authorization.
-- **Applying** 2A.5 (`terraform/organization/structure/`): OU creation, account imports and
-  moves, and enabling the SCP policy type. The code is written. Each AWS change needs
-  explicit authorization. Enabling any other policy type, or changing trusted access or the
-  feature set, isn't part of 2A.5 (D-027).
+- Changes to the 2A.5 structure (`terraform/organization/structure/`): new or moved OUs or
+  accounts, and enabling any other policy type. Changing trusted access or the feature set
+  is a reviewed CLI step under D-027, each separately authorized.
 - **Custom SCPs:** SCP content, and SCP, RCP, or any other organization policy creation or
-  attachment. SCP content and attachment stay in 2A.7; RCPs wait for 2A.10. Only AWS's
-  automatic `FullAWSAccess` attachment happens in 2A.5.
+  attachment. SCP content and attachment stay in 2A.7; RCPs wait for 2A.10. Today only AWS's
+  automatic `FullAWSAccess` is attached. Don't detach it, and don't disable the SCP policy
+  type.
 - **Account creation** or closure, including adding new `aws_organizations_account`
   resources to the structure root. Wait for 2A.8.
-- Changes to member-account root credentials, `OrganizationAccountAccessRole`, the
-  Management IAM user (its key or password policy), or IAM delegated administration. Wait
-  for 2A.6.
+- **2A.6 AWS changes** (the next task): member-account root credential tasks,
+  `OrganizationAccountAccessRole` changes, and the Management IAM user's key and the account
+  password policy. Each needs explicit authorization. IAM delegated administration changes
+  wait for 2A.12.
 - IAM Identity Center changes.
 - Account-setting changes: snapshot or image block-public-access, the S3 account-level
   public access block, and EBS default encryption. 2A.3 designs these. Applying them is a
@@ -1550,8 +1614,11 @@ until its roadmap item is reached and explicitly authorized:
 ### Latest documentation milestone
 
 The latest milestone is the
+[2A.5 apply record](#phase-2a5-organization-structure-applied-2026-12-0708) (2026-12-08). It
+updated `README.md`, `AGENTS.md`, `docs/{CURRENT_STATE,ROADMAP,DECISIONS,ARCHITECTURE,RUNBOOK}.md`.
+Before it came the pre-apply tag fix (PR #10) and the
 [2A.5 organization structure code](#phase-2a5-organization-structure-code-2026-12-08)
-(2026-12-08), with D-027. It updated `README.md`, `AGENTS.md`, `.env.example`,
+(2026-12-08), with D-027, which updated `README.md`, `AGENTS.md`, `.env.example`,
 `docs/{CURRENT_STATE,ROADMAP,DECISIONS,ARCHITECTURE,RUNBOOK}.md`, and the
 [checkov baseline](designs/checkov-baseline.md). Before it came the
 [2A.4 apply record](#phase-2a4-organization-trail-applied-2026-12-0708) (2026-12-08), which
@@ -1642,7 +1709,7 @@ logic and an old Wazuh version and must not be copied wholesale.
   root runs once per account and is applied in Security, Lab, and Management. Don't add
   others speculatively. 2A.4 added two roots on the new backends, a Security log-bucket root
   and then a Management organization-trail root. Both were applied on 2026-12-07/08. 2A.5
-  adds the Management `terraform/organization/structure/` root (D-027), not yet applied.
+  added the Management `terraform/organization/structure/` root (D-027), applied on 2026-12-08.
 - **PB-4 / D-013 + D-015:** the execution-role policy is derived from the *current*
   `amazon-ebs` config, which now includes `ami_users` / `snapshot_users` → it grants
   `ec2:ModifyImageAttribute` / `ec2:ModifySnapshotAttribute` scoped to this region's

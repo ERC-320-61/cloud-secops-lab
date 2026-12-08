@@ -5,8 +5,9 @@ trail's logs. The trail itself is in [../trail/](../trail/README.md), in Managem
 See [D-025](../../../docs/DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
 for the decision.
 
-> **Status: written and validated in CI only. Not applied.** Applying it is a separately
-> authorized operator task. Follow
+> **Status: applied and verified (2026-12-07/08).** See the
+> [apply record](../../../docs/CURRENT_STATE.md#phase-2a4-organization-trail-applied-2026-12-0708).
+> Any change is a separately authorized operator task. Follow
 > [RUNBOOK, Phase 2A.4](../../../docs/RUNBOOK.md#phase-2a4--organization-trail), step 2.
 
 ## Lifecycle and state

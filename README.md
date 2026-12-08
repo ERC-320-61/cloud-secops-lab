@@ -15,10 +15,12 @@ Lab, and Management, and baseline CI is required on `main`. The
 [guard and account-settings design](docs/designs/2A3-iac-safety-baseline.md) and the Phase 1
 state migration remain as separately authorized follow-ups. **2A.4 is complete:** the minimal
 organization CloudTrail trail has been logging to a Security log bucket since December 8,
-2026, with delivery, digest validation, and deny tests verified. **2A.5, the organization
-structure, is next:** its Terraform root and
-[D-027](docs/DECISIONS.md#d-027--organization-management-boundary) boundary are written, and
-the apply awaits authorization.
+2026, with delivery, digest validation, and deny tests verified. **2A.5 is complete:** since
+December 8, 2026, Security sits in the Security OU and Lab in the Sandbox OU, Management stays
+at the root, and the SCP policy type is enabled with only `FullAWSAccess` attached
+([D-023](docs/DECISIONS.md#d-023--organization-ou-structure-and-workload-placement),
+[D-027](docs/DECISIONS.md#d-027--organization-management-boundary)). **2A.6, root access
+verification and break-glass, is next.**
 The December 3, 2026 Lab run proved private Wazuh deployment, first boot, Dashboard sign-in
 through SSM, authenticated Manager API connectivity, and runtime-only teardown. All 13
 runtime resources were removed and the persistent resources were reverified.
@@ -28,8 +30,8 @@ runtime resources were removed and the persistent resources were reverified.
 
 | Layer | Current foundation | Approved direction |
 | --- | --- | --- |
-| Accounts | Management, Security, and Lab exist, directly under the organization root with no OUs yet. The Chillstepdudes website currently runs in Management as a recorded exception. | Add Development, QA, and Production into the D-023 OU structure: Security, Sandbox, and Workloads, with NonProduction and Production under Workloads. Move Chillstepdudes to Production and SprintOps to Development. |
-| Governance and identity | IAM Identity Center access, scoped Phase 1 cross-account roles and grants, and centralized member-account root access delegated to Security (D-024). An organization CloudTrail trail logs management events to a Security log bucket (D-025). No SCPs yet. | Organizations and OU administration, SCPs, RCPs, IAM boundaries, delegated administration, and environment-specific deployment roles. |
+| Accounts | Management, Security, and Lab exist. Management stays at the organization root; Security is in the Security OU and Lab in the Sandbox OU. The Workloads OU, with NonProduction and Production under it, is empty. The Chillstepdudes website currently runs in Management as a recorded exception. | Add Development, QA, and Production into the D-023 OU structure: Security, Sandbox, and Workloads, with NonProduction and Production under Workloads. Move Chillstepdudes to Production and SprintOps to Development. |
+| Governance and identity | IAM Identity Center access, scoped Phase 1 cross-account roles and grants, and centralized member-account root access delegated to Security (D-024). An organization CloudTrail trail logs management events to a Security log bucket (D-025). The D-023 OUs exist and the SCP policy type is enabled with only `FullAWSAccess`; no custom SCPs yet. | Organizations and OU administration, SCPs, RCPs, IAM boundaries, delegated administration, and environment-specific deployment roles. |
 | Shared security infrastructure | Security owns the Packer build stack, shared AMI, three immutable ECR repositories, and S3 artifacts. The Wazuh 4.14.7 images and 14 bundle objects were verified. | Central security monitoring, logging, analytics, and selective response. |
 | Wazuh | Persistent Lab IAM identity. The private single-node runtime was validated and removed. | On-demand endpoint security, detection engineering, investigation, and experiments. |
 | AWS-native monitoring | Planned capabilities await implementation. | Continuous production monitoring with CloudTrail, GuardDuty, Security Hub, selected Config, CloudWatch, and centralized S3. Evaluate Security Lake and use Athena for on-demand analytics. |
@@ -97,7 +99,7 @@ terraform/wazuh-project/      Terraform root - disposable Wazuh runtime — LAB 
 terraform/bootstrap/state-backend/  Terraform root - per-account S3 state bucket (D-026), applied once per account   APPLIED (Security, Lab, Management)
 terraform/org-trail/log-bucket/     Terraform root - persistent organization trail log bucket — SECURITY account (D-025)   APPLIED (2026-12-07/08)
 terraform/org-trail/trail/          Terraform root - persistent organization CloudTrail trail — MANAGEMENT account (D-025)   APPLIED (2026-12-08); applied AFTER log-bucket
-terraform/organization/structure/   Terraform root - OUs + imported Security/Lab placement — MANAGEMENT account (D-023/D-027)   NOT APPLIED; apply AFTER the trail is recording
+terraform/organization/structure/   Terraform root - OUs + imported Security/Lab placement — MANAGEMENT account (D-023/D-027)   APPLIED (2026-12-08); applied AFTER the trail
 ```
 
 No longer present: `terraform/wazuh-project/roles.tf` — moved to

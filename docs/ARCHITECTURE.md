@@ -28,7 +28,7 @@ layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Pa
 | [terraform/bootstrap/state-backend/](../terraform/bootstrap/state-backend/README.md) | Each account, run once ([D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)) | Persistent | Applied in Security, Lab, and Management |
 | [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) | **Security** ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)) | Persistent | Applied and verified (2026-12-07/08) |
 | [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) | **Management** (D-025) | Persistent. Applied after the log bucket. | Applied and verified (2026-12-08) |
-| [terraform/organization/structure/](../terraform/organization/structure/README.md) | **Management** ([D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement), [D-027](DECISIONS.md#d-027--organization-management-boundary)) | Persistent. Applied after the trail is recording. | Code delivered, not applied |
+| [terraform/organization/structure/](../terraform/organization/structure/README.md) | **Management** ([D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement), [D-027](DECISIONS.md#d-027--organization-management-boundary)) | Persistent. Applied after the trail is recording. | Applied and verified (2026-12-08) |
 
 All four keep their state in the owning account's D-026 state bucket.
 
@@ -228,13 +228,19 @@ exception
 ### 2.2 OU hierarchy (D-023)
 
 [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement) accepts this
-layout. It's the target, not the current placement. On 2026-12-07 all three existing
-accounts sat directly under the root, with no OUs and no enabled policy types.
+layout. On 2026-12-07 all three existing accounts sat directly under the root, with no OUs
+and no enabled policy types.
+
+**Current placement (applied 2026-12-08).** The five OUs exist. Security is in the Security
+OU and Lab in the Sandbox OU. Management stays at the root. The Workloads, NonProduction, and
+Production OUs are empty until 2A.8. The SCP policy type is enabled, with only AWS's
+`FullAWSAccess` attached to the root, every OU, and every account, so effective permissions
+are unchanged. The diagram marks which accounts exist and which are targets.
 - 2A.4 put the [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
   organization trail in place first. It has been logging since 2026-12-08.
 - 2A.5 creates the OUs, moves Security and Lab, and enables the SCP policy type. AWS's
   `FullAWSAccess` stays attached, and baseline guardrails are added as deny-style SCPs.
-  The code is delivered, not applied.
+  Applied and verified on 2026-12-08.
 - **Management boundary
   ([D-027](DECISIONS.md#d-027--organization-management-boundary)).** Terraform
   (`terraform/organization/structure/`) owns the OUs and the OU placement of member accounts.
