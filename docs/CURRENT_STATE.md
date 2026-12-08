@@ -14,12 +14,12 @@
 | Field | Value |
 | --- | --- |
 | Last updated | 2026-12-07 |
-| Latest work | [HCSEC-2026-64 response](#hcsec-2026-64-response-2026-12-07): Packer amazon plugin pinned to exactly `1.8.2`, provider lock hashes verified, and a HashiCorp version freeze in place. Before that, the [D-026 state backends were bootstrapped](#d-026-state-backends-bootstrapped-2026-12-07) in Security, Lab, and Management, with allow and deny evidence. CI is green and required on `main` (ruleset "Protect Main"). **The 2A.3 gate is met.** The bootstrap record is committed locally on `chore/2a3-bootstrap-record`. The operator pushes it. |
-| Git closeout | `main` is `921ecae`, which merged PR #4 (`feat/2a3-iac-safety-baseline`). The bootstrap record and the HCSEC-2026-64 response are two local commits on `chore/2a3-bootstrap-record`, branched from `921ecae`. It is not pushed yet, and no PR is open. `git pull` couldn't reach GitHub from the agent session, so `921ecae` is the last fetched `origin/main`. |
-| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1 and 2A.2 complete, and the 2A.3 gate is met. 2A.3 follow-ups stay open, each separately authorized. 2A.4 is next.** |
+| Latest work | [Phase 2A.4 organization trail code](#phase-2a4-organization-trail-code-2026-12-07): two new persistent roots, `terraform/org-trail/log-bucket/` (Security) and `terraform/org-trail/trail/` (Management), their [runbook procedure](RUNBOOK.md#phase-2a4--organization-trail), and CI wiring. **Nothing applied.** Committed locally on `feat/2a4-org-trail`. The operator pushes it. Earlier the same day: the [HCSEC-2026-64 response](#hcsec-2026-64-response-2026-12-07) (freeze in place) and the [D-026 bootstraps](#d-026-state-backends-bootstrapped-2026-12-07), which closed the 2A.3 gate. |
+| Git closeout | `main` is `e46a2ea`, which merged PR #5 (`chore/2a3-bootstrap-record`: the bootstrap record and the HCSEC-2026-64 response). The 2A.4 code is one local commit on `feat/2a4-org-trail`, branched from `e46a2ea`. It is not pushed yet, and no PR is open. |
+| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1 and 2A.2 complete, and the 2A.3 gate is met. 2A.3 follow-ups stay open, each separately authorized. 2A.4 code is delivered; its apply awaits authorization.** |
 | Accounts | Management, Security, and Lab exist, all directly under the organization root with no OUs (verified 2026-12-07). The D-023 OU structure is decided but not created (2A.5). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
-| Next task | [2A.4, the minimal organization trail (D-025)](#exact-next-logical-task): a Security log-bucket root, then a Management organization-trail root, both on the new backends. Writing them is allowed. Applying them needs explicit authorization. See [Do NOT work on yet](#do-not-work-on-yet). |
+| Next task | [2A.4 apply (operator)](#exact-next-logical-task): trusted access → root A (log bucket, Security) → root B (trail, Management) → verify. Each AWS change needs explicit authorization. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
@@ -28,6 +28,71 @@ Open `F:/cloud-secops-lab` (WSL `/mnt/f/cloud-secops-lab`) and follow
 Preserve the empty Lab runtime state and pre-teardown backup, all persistent state and
 backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
 Verify branch and working-tree state before any later Git integration.
+
+### Phase 2A.4 organization trail code (2026-12-07)
+
+**Written, not applied.** No AWS CLI, `terraform init`, `plan`, `apply`, or Packer command
+ran.
+
+**The two roots.** Both are persistent and follow the D-026 conventions:
+- partial `backend "s3" {}`
+- `required_version >= 1.10` and `hashicorp/aws ~> 6.57.0`, unchanged under the freeze
+- `allowed_account_ids = [var.expected_account_id]`
+- the tags `Purpose = org-trail` and `Lifecycle = persistent`
+
+| Root | Account | State key | Creates |
+| --- | --- | --- | --- |
+| [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) (root A) | Security | `org-trail/log-bucket/terraform.tfstate` | 7 resources: bucket `cloudguard-org-trail-<SECURITY_ACCOUNT_ID>` with `prevent_destroy`, `BucketOwnerEnforced`, public access block, versioning, SSE-S3, lifecycle, and bucket policy |
+| [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) (root B) | Management | `org-trail/trail/terraform.tfstate` | 1 resource: a multi-Region organization trail with log file validation and a Management-events-only advanced selector. No KMS, CloudWatch Logs, SNS, or Insights. |
+
+**Root A's bucket policy** follows AWS's documented policy for organization trails:
+- `DenyInsecureTransport`
+- `AWSCloudTrailAclCheck` and `AWSCloudTrailWrite`, both limited by `aws:SourceArn` to the
+  Management trail ARN. Writes are allowed only under `AWSLogs/<MANAGEMENT_ACCOUNT_ID>/` and
+  `AWSLogs/<ORG_ID>/`, with `bucket-owner-full-control`.
+- `DenyLogDeletion`, which denies object and version deletes to every principal. S3
+  lifecycle expiry isn't subject to the bucket policy.
+
+**Lifecycle.** Objects expire after 365 days, and noncurrent versions 30 days after that.
+- Expired delete markers are removed by a **second** lifecycle rule. S3 rejects
+  `expired_object_delete_marker` in the same `expiration` block as `days`, so the
+  single-rule form in the task spec would have failed at apply.
+- Incomplete multipart uploads are aborted after 7 days.
+
+**Inputs** come from `.env.local`. `.env.example` now includes `CLOUDGUARD_ORG_ID`. The
+bootstrap README's `.env.local` generator doesn't write it; RUNBOOK step 0 adds it, using a
+read-only call under `cloudguard-readonly-mgmt`.
+
+**Lock files.** Both roots have a committed `.terraform.lock.hcl`, copied byte-for-byte from
+the bootstrap root: `hashicorp/aws` 6.57.1, with hashes identical to the September Phase 1
+lock files.
+- Without a committed lock file, CI's `init -backend=false` would resolve `~> 6.57.0` to the
+  newest 6.57.x. That would break the HCSEC-2026-64 freeze.
+- The runbook's `lockcheck` confirms the operator's `init` leaves each lock file unchanged and
+  adds no new hashes. It was tested locally: it passes on both roots and catches a changed
+  hash.
+
+**Procedure.** See [RUNBOOK, Phase 2A.4](RUNBOOK.md#phase-2a4--organization-trail). It covers,
+in order: environment, trusted access, root A, root B, verification, deny tests, and the
+`app-logging` retirement design.
+- **2A.5 warning.** When `aws_organizations_organization` is imported into Terraform,
+  `aws_service_access_principals` must list `cloudtrail.amazonaws.com`, `iam.amazonaws.com`,
+  and `sso.amazonaws.com`.
+
+**CI.** Both roots were added to `TERRAFORM_ROOTS`. checkov now reports 29 findings
+(149 passed). The [baseline](designs/checkov-baseline.md) adds #23–#29: 1 fix later
+(access logging, Phase 2B) and 6 accepted.
+
+**Local checks.** These used the same throwaway WSL tools as 2A.3.
+- `terraform fmt -check`: passed.
+- tflint 0.66.0 with the AWS ruleset 0.50.0: passed on both roots.
+- checkov 3.4.14: 7 new findings, all triaged.
+- All 18 runbook bash blocks pass `bash -n`, and shellcheck at `--severity=warning` is clean.
+- The account-ID guard passed. gitleaks 8.30.1 found no leaks in the staged change or in the
+  full history.
+- Not run locally: `terraform init` and `validate` (CI only). Nothing was checked against
+  AWS. In particular, `validate-logs` run from the Security account for an organization
+  trail (runbook step 4d) is unverified.
 
 ### HCSEC-2026-64 response (2026-12-07)
 
@@ -43,6 +108,9 @@ Verify branch and working-tree state before any later Git integration.
   its `h1:` and `zh:` hashes are already present in the four Phase 1 lock files, which were
   committed between 2026-09-06 and 2026-09-16 and have not changed since. The operator's
   check with `comm` found 0 new hashes, and an agent re-check from Git history agreed.
+  The reusable form of that check is `lockcheck` in
+  [RUNBOOK Phase 2A.4, step 0](RUNBOOK.md#step-0--environment). Run it after every `init`
+  of a new root while the freeze lasts.
 - **CI actions.** The workflow pins `hashicorp/setup-terraform` v4.0.1 and
   `hashicorp/setup-packer` v3.4.0 to full commit SHAs. Those commits are dated 2026-05-12 and
   2026-06-23, and both tags still point to them.
@@ -1215,30 +1283,36 @@ confirmed that all images and objects survived. Whether to prune older versions 
 
 ## Exact next logical task
 
-**2A.4 — minimal organization trail ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)).**
-The 2A.3 gate is met, so this is the first Phase 2A work on the new state backends. It is
-two Terraform roots, written and applied in this order:
+**2A.4 apply (operator): trusted access → root A → root B → verify.**
+The code is delivered (see [Phase 2A.4 organization trail code](#phase-2a4-organization-trail-code-2026-12-07)).
+Follow [RUNBOOK, Phase 2A.4](RUNBOOK.md#phase-2a4--organization-trail) step by step. Each AWS
+change needs explicit operator authorization.
 
-1. **Security log-bucket root.** The trail's destination bucket in Security, with the
-   bucket policy the organization trail needs. State goes to the Security
-   `cloudguard-tfstate-<ACCOUNT_ID>` bucket, through a Git-ignored `backend.security.hcl`
-   for this root.
-2. **Management organization-trail root.** The organization trail in Management, delivering
-   to the Security bucket. State goes to the Management state bucket. Its inputs come only
-   from the log-bucket root, which is applied first (D-018).
+Prerequisites:
+- The 2A.4 PR is merged with all CI checks green, including `terraform validate` for both
+  new roots.
+- `.env.local` has `CLOUDGUARD_ORG_ID` (runbook step 0).
+- The HCSEC-2026-64 freeze holds. `lockcheck` must print 0 after each `init`, or stop.
 
-Prerequisites and rules:
-- Writing both roots is allowed now. Each `terraform apply` needs explicit operator
-  authorization.
-- Each root follows the 2A.3 patterns:
-  - `backend "s3" {}` with `use_lockfile`, and `required_version >= 1.10`
-  - an `expected_account_id` variable with `allowed_account_ids`
-  - `prevent_destroy` on the log bucket
-  - a committed `.terraform.lock.hcl`
-- Verify the trail is recording before 2A.5 creates any OU or enables any policy type.
-- Retiring the stopped `app-logging` trail and its bucket, KMS key, and log group is a later
-  2A.4 step. It needs its own authorization (see
-  [Open decisions](#open-decisions--open-questions)).
+Steps:
+1. **Trusted access** (Management, `cloudguard-admin`): enable it for
+   `cloudtrail.amazonaws.com` and verify read-only.
+2. **Root A** (Security, `security-admin`): `init` and `lockcheck`, then a saved plan
+   showing **7 to add**, then apply.
+3. **Root B** (Management, `cloudguard-admin`): `init` and `lockcheck`, then a saved plan
+   showing **1 to add**, then apply.
+4. **Verify:**
+   - `IsLogging` is true
+   - log objects for all three accounts under `AWSLogs/<ORG_ID>/`
+   - the shadow trail is visible in Security and Lab
+   - `validate-logs` after the first digest
+5. **Deny tests:**
+   - the read-only profile can't read a log object
+   - `security-admin` gets `AccessDenied` deleting a non-existent key
+6. Record the evidence here.
+
+The `app-logging` retirement (runbook step 6) is a separately authorized task after step 4
+passes. **2A.5 stays blocked until the trail is verified as logging.**
 
 2A.3 follow-ups stay open. Each one is separately authorized and none blocks 2A.4:
 - Phase 1 state migration, one root at a time, after a fresh encrypted backup. It brings in
@@ -1271,12 +1345,11 @@ until its roadmap item is reached and explicitly authorized:
   - no new Terraform, provider, Packer, or plugin versions
   - no AMI rebuild
 
-- **Applying** the 2A.4 Security log-bucket root or the Management organization-trail root,
-  any other CloudTrail creation, and removal of the `app-logging` trail. The 2A.3 gate is
-  met, so **writing** both 2A.4 roots is allowed now. Each apply needs explicit
-  authorization.
-- OU creation, account moves, and enabling the SCP or any other policy type. Wait for
-  2A.5, after the trail is recording.
+- **Applying** the 2A.4 roots (`terraform/org-trail/log-bucket/`, `terraform/org-trail/trail/`),
+  enabling CloudTrail trusted access, any other CloudTrail creation, and removal of the
+  `app-logging` trail. The code is written. Each AWS change needs explicit authorization.
+- OU creation, account moves, and enabling the SCP or any other policy type (2A.5). **Blocked
+  until the organization trail is verified as logging** (runbook step 4).
 - SCP, RCP, or any other organization policy creation or attachment. Wait for 2A.7 and
   2A.10.
 - Account creation or closure. Wait for 2A.8.

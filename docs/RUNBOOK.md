@@ -84,6 +84,328 @@ state, security service, or workload changes require separate authorization.
 
 ---
 
+## Phase 2A.4 — organization trail
+
+**Status:** code delivered (2026-12-07). **Nothing applied.** Each AWS change below needs
+explicit operator authorization. [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
+is the decision. The roots are
+[terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) (Security) and
+[terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) (Management).
+
+Order: **0** environment → **1** trusted access (Management) → **2** log bucket (Security) →
+**3** trail (Management) → **4** verify → **5** deny tests. Step **6** is a design only.
+2A.5 (OUs and the SCP policy type) waits until step 4 passes.
+
+**How to run these blocks.** Run them in bash from the repository root, one block at a time.
+- None of them uses top-level `set -e`, because pasted into a terminal that closes the
+  session on the first error.
+- Each block that changes or checks something runs in a subshell `( ... )` with
+  `set -euo pipefail` inside it. An error ends only that subshell.
+- Each subshell sets its own profile and `TF_VAR_*` values, so nothing leaks between
+  accounts.
+- **Run the next block only if the previous one ended without an error.**
+
+### Step 0 — Environment
+
+`.env.local` must hold the three account IDs (see the
+[bootstrap README](../terraform/bootstrap/state-backend/README.md#generate-envlocal)) and the
+organization ID. The first block adds `CLOUDGUARD_ORG_ID` if it's missing. It's a read-only
+call under `cloudguard-readonly-mgmt`, and the ID is shown masked.
+
+```bash
+( set -euo pipefail
+  if grep -q '^CLOUDGUARD_ORG_ID="o-' .env.local; then echo "CLOUDGUARD_ORG_ID already set"; exit 0; fi
+  org="$(aws organizations describe-organization --profile cloudguard-readonly-mgmt --query Organization.Id --output text)"
+  [[ "$org" =~ ^o-[a-z0-9]{10,32}$ ]]
+  printf 'CLOUDGUARD_ORG_ID="%s"\n' "$org" >> .env.local
+  sed -nE 's/^(CLOUDGUARD_ORG_ID="o-)[a-z0-9]+([a-z0-9]{4}")$/\1****\2/p' .env.local
+)
+```
+
+The second block loads the values into the current shell. It has no subshell, because later
+blocks need these values.
+
+```bash
+set -a; . ./.env.local; set +a
+BOOT="$PWD/terraform/bootstrap/state-backend"   # holds the Git-ignored backend.<account>.hcl files
+A=terraform/org-trail/log-bucket
+B=terraform/org-trail/trail
+TRAIL_ARN="arn:aws:cloudtrail:us-east-2:${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID}:trail/cloudguard-org-trail"
+LOG_BUCKET="cloudguard-org-trail-${CLOUDGUARD_SECURITY_ACCOUNT_ID}"
+echo "mgmt …${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID: -4}  security …${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4}  lab …${CLOUDGUARD_LAB_ACCOUNT_ID: -4}  org …${CLOUDGUARD_ORG_ID: -4}"
+```
+
+**Lock-file check.** It's used in steps 2 and 3. It's the
+[HCSEC-2026-64](CURRENT_STATE.md#hcsec-2026-64-response-2026-12-07) check, with two parts:
+- After `init`, the root's `.terraform.lock.hcl` must still match the committed copy.
+- Every hash in it must already be present in the four Phase 1 lock files from September,
+  read from Git (`HEAD`) rather than the working tree. It prints the count of new hashes,
+  which must be `0`.
+
+```bash
+lockcheck() {
+  local n
+  n="$(comm -23 \
+        <(grep -ohE '"(h1|zh):[^"]+"' "$1/.terraform.lock.hcl" | sort -u) \
+        <(for r in packer-build wazuh-artifacts wazuh-runtime-identity wazuh-project; do
+            git show "HEAD:terraform/$r/.terraform.lock.hcl"; done | grep -oE '"(h1|zh):[^"]+"' | sort -u) \
+      | wc -l)"
+  echo "new hashes in $1: $n"
+  [ "$n" -eq 0 ] && git diff --quiet -- "$1/.terraform.lock.hcl"
+}
+```
+
+If `lockcheck` fails, **stop**. The HCSEC-2026-64 freeze forbids new provider versions. Don't
+apply. Record the output.
+
+### Step 1 — CloudTrail trusted access (Management, one-time)
+
+An organization trail created through the API needs CloudTrail trusted access in AWS
+Organizations. CloudTrail creates its service-linked role (`AWSServiceRoleForCloudTrail`)
+when the trail is created in step 3.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  aws organizations enable-aws-service-access --service-principal cloudtrail.amazonaws.com
+)
+```
+
+Verify with a read-only call. Expect `cloudtrail.amazonaws.com`, alongside the existing
+`iam.amazonaws.com` and `sso.amazonaws.com`.
+
+```bash
+aws organizations list-aws-service-access-for-organization --profile cloudguard-readonly-mgmt \
+  --query 'EnabledServicePrincipals[].ServicePrincipal' --output text
+```
+
+- **Rollback:** `aws organizations disable-aws-service-access --service-principal
+  cloudtrail.amazonaws.com`, under `cloudguard-admin`. Do this **only after the trail is
+  deleted** (step 3 rollback). Disabling trusted access while an organization trail exists
+  stops or removes that trail's member-account copies.
+- **Warning for 2A.5.** When `aws_organizations_organization` is later imported into
+  Terraform, its `aws_service_access_principals` **must** list `cloudtrail.amazonaws.com`, as
+  well as the existing `iam.amazonaws.com` and `sso.amazonaws.com`. Terraform disables any
+  principal missing from that list. That would break the organization trail, IAM delegated
+  administration (D-024), or IAM Identity Center.
+
+### Step 2 — Log bucket root (Security, `security-admin`)
+
+**2a. Init and lock-file check.** State goes to Security's state bucket under the key
+`org-trail/log-bucket/terraform.tfstate`. The block reuses the bootstrap root's Git-ignored
+`backend.security.hcl` and overrides the key.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  terraform -chdir="$A" init -reconfigure -input=false \
+    -backend-config="$BOOT/backend.security.hcl" \
+    -backend-config="key=org-trail/log-bucket/terraform.tfstate"
+  lockcheck "$A"
+)
+```
+
+**2b. Plan to a file.**
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  export TF_VAR_expected_account_id="$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  export TF_VAR_management_account_id="$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  export TF_VAR_organization_id="$CLOUDGUARD_ORG_ID"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$TF_VAR_expected_account_id"
+  terraform -chdir="$A" plan -input=false -out=log-bucket.tfplan
+)
+```
+
+Review the plan before applying:
+- exactly **7 to add, 0 to change, 0 to destroy**
+- the bucket name ends with the Security account's last four digits
+  (`echo "${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4}"`)
+- the policy `aws:SourceArn` is the Management trail ARN in `us-east-2`
+
+**2c. Apply the saved plan** and record the bucket name, masked.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  terraform -chdir="$A" apply -input=false log-bucket.tfplan
+  terraform -chdir="$A" output -raw log_bucket_name | sed -E 's/[0-9]{8}([0-9]{4})$/********\1/'; echo
+  rm "$A/log-bucket.tfplan"
+)
+```
+
+The output must equal `$LOG_BUCKET` from step 0. Step 3 passes `$LOG_BUCKET` to the trail.
+
+### Step 3 — Trail root (Management, `cloudguard-admin`)
+
+**3a. Init and lock-file check.** The key is `org-trail/trail/terraform.tfstate` in
+Management's state bucket.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  terraform -chdir="$B" init -reconfigure -input=false \
+    -backend-config="$BOOT/backend.management.hcl" \
+    -backend-config="key=org-trail/trail/terraform.tfstate"
+  lockcheck "$B"
+)
+```
+
+**3b. Plan to a file.** The block also confirms that step 1 is in place.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  export TF_VAR_expected_account_id="$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  export TF_VAR_log_bucket_name="$LOG_BUCKET"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$TF_VAR_expected_account_id"
+  test "$(aws organizations list-aws-service-access-for-organization \
+          --query "length(EnabledServicePrincipals[?ServicePrincipal=='cloudtrail.amazonaws.com'])" --output text)" = 1
+  terraform -chdir="$B" plan -input=false -out=trail.tfplan
+)
+```
+
+Review the plan before applying:
+- exactly **1 to add, 0 to change, 0 to destroy** (`aws_cloudtrail.org`)
+- `is_organization_trail = true` and `is_multi_region_trail = true`
+- one advanced event selector, `eventCategory = Management`
+- no `kms_key_id`, `sns_topic_name`, or `cloud_watch_logs_*`
+
+**3c. Apply the saved plan.**
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  terraform -chdir="$B" apply -input=false trail.tfplan
+  rm "$B/trail.tfplan"
+  date -u +%Y-%m-%dT%H:%M:%SZ   # record as the apply time for step 4d
+)
+```
+
+- **If the apply fails** with `InsufficientS3BucketPolicyException`, the log bucket policy
+  doesn't match the trail. Check that the trail name, home Region, and Management account ID
+  in step 2 match this root, then re-plan.
+- **Rollback:** delete the trail with a reviewed `terraform -chdir="$B" plan -destroy` and
+  apply, then disable trusted access (step 1 rollback). The log bucket stays, because it has
+  `prevent_destroy` and the logs are evidence.
+
+### Step 4 — Verify
+
+Use the read-only profiles first. If one is denied, re-run that single command under the
+account's admin profile (`cloudguard-admin` or `security-admin`) and record that the admin
+profile was needed.
+
+**4a. The trail is logging.** Expect `True`.
+
+```bash
+aws cloudtrail get-trail-status --profile cloudguard-readonly-mgmt --region us-east-2 \
+  --name "$TRAIL_ARN" --query IsLogging --output text
+```
+
+**4b. Logs arrive for all three accounts.** Wait about 15 minutes after the apply. Expect a
+non-zero count for each account.
+
+```bash
+for acct in "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID" "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$CLOUDGUARD_LAB_ACCOUNT_ID"; do
+  n="$(aws s3api list-objects-v2 --profile cloudguard-readonly-security --bucket "$LOG_BUCKET" \
+        --prefix "AWSLogs/$CLOUDGUARD_ORG_ID/$acct/CloudTrail/" --no-paginate --max-keys 5 \
+        --query KeyCount --output text)"
+  echo "account …${acct: -4}: $n objects (first page)"
+done
+```
+
+**4c. Member accounts see the organization trail.** Expect `True True us-east-2` in both
+Security and Lab.
+
+```bash
+for p in cloudguard-readonly-security cloudguard-readonly-lab; do
+  echo "$p: $(aws cloudtrail describe-trails --profile "$p" --region us-east-2 --include-shadow-trails \
+    --query "trailList[?Name=='cloudguard-org-trail'].[IsOrganizationTrail,IsMultiRegionTrail,HomeRegion]" \
+    --output text)"
+done
+```
+
+**4d. Log file integrity.** Run this after the first hourly digest file. Reading the digest
+and log objects needs `s3:GetObject` in Security, which the read-only profile doesn't have, so
+this uses `security-admin`. Set `APPLY_TIME` to the UTC time recorded in step 3c. Expect every
+digest and log file to be reported valid. Repeat with `--account-id` for Security and Lab.
+
+```bash
+APPLY_TIME=2026-01-01T00:00:00Z   # replace with the time from step 3c
+aws cloudtrail validate-logs --profile security-admin --region us-east-2 \
+  --trail-arn "$TRAIL_ARN" --account-id "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID" \
+  --start-time "$APPLY_TIME"
+```
+
+This step is unverified. If `validate-logs` can't resolve the trail from the Security
+account, record the error as a gap. Don't widen any read-only permission set to work around
+it.
+
+Record the results in [CURRENT_STATE.md](CURRENT_STATE.md): trail status, the three account
+prefixes, the shadow-trail checks, validation, and which profile each check used.
+
+### Step 5 — Deny tests
+
+**5a. The read-only profile can't read a log object.** The first block picks one real log key
+into the current shell. The second must fail with `403` (Forbidden). This shows the
+`SecurityAudit`-based `CloudGuardReadOnly` set has no `s3:GetObject`. It's an IAM-side deny,
+not the bucket policy.
+
+```bash
+KEY="$(aws s3api list-objects-v2 --profile security-admin --bucket "$LOG_BUCKET" \
+  --prefix "AWSLogs/$CLOUDGUARD_ORG_ID/$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID/CloudTrail/" \
+  --no-paginate --max-keys 1 --query 'Contents[0].Key' --output text)"; echo "${KEY##*/}"
+```
+
+```bash
+aws s3api head-object --profile cloudguard-readonly-security --bucket "$LOG_BUCKET" --key "$KEY"
+```
+
+**5b. `DenyLogDeletion` stops an administrator.** This deletes a key that **does not exist**
+under `AWSLogs/`. The bucket policy is evaluated before S3 checks whether the object exists,
+so a working policy returns `AccessDenied`. No real log is touched even if the test fails: on
+this versioned bucket, a failed test only leaves a delete marker for a non-existent key, and
+the lifecycle rule removes it. Expect `AccessDenied`.
+
+```bash
+aws s3api delete-object --profile security-admin --bucket "$LOG_BUCKET" \
+  --key "AWSLogs/deny-test-does-not-exist-$(date -u +%Y%m%dT%H%M%SZ).json"
+```
+
+Any error other than `AccessDenied` is not evidence. Fix it and repeat. Lifecycle expiry
+(365 days, then 30 days for noncurrent versions) still works, because S3 lifecycle actions
+aren't evaluated against the bucket policy.
+
+### Step 6 — Retire the stopped `app-logging` trail (design only)
+
+**Nothing to run yet.** This is a separately authorized task after step 4 passes. These are
+the facts from the
+[Management inventory](CURRENT_STATE.md#management-workload-inventory-2026-12-07), all in
+Management:
+
+| Resource | Facts | Options |
+| --- | --- | --- |
+| Trail `app-logging` (`us-west-2`) | Stopped since 2024-11-11 | Delete the trail. It holds no data itself. |
+| Its S3 bucket | 190 objects, about 0.6 MB, no versioning or lifecycle | Keep the 2024 logs (negligible cost), or delete them after a decision that they're not needed |
+| CloudWatch Logs group `app-logging` | No retention (never expires), about 0.36 MB | Set a retention period, or delete the group |
+| KMS key `alias/app-logging` | Customer managed, about $1/month, encrypts the bucket's objects | Schedule deletion (7–30 day window) **only after** the logs are deleted or no longer needed, and after checking nothing else uses the key. Deleting the key makes any remaining objects unreadable. |
+
+Suggested order:
+1. delete the trail
+2. decide about the logs, then delete or keep the bucket
+3. set the log group's retention, or delete it
+4. last, schedule the KMS key for deletion
+
+Each step needs its own authorization and its own evidence entry in CURRENT_STATE.
+
+---
+
 ## 0. Prerequisites
 
 | Requirement | Check | Status (operator workstation, 2026-09-06) |

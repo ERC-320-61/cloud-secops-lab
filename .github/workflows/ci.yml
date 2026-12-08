@@ -29,6 +29,8 @@ env:
     terraform/wazuh-project
     terraform/wazuh-runtime-identity
     terraform/bootstrap/state-backend
+    terraform/org-trail/log-bucket
+    terraform/org-trail/trail
 
 jobs:
   terraform:

@@ -21,6 +21,16 @@ account), [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identit
 layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Packer build
 ([packer/](../packer/)).
 
+**Phase 2A roots.** These are separate from the Phase 1 foundation above.
+
+| Root | Account | Lifecycle | State |
+| --- | --- | --- | --- |
+| [terraform/bootstrap/state-backend/](../terraform/bootstrap/state-backend/README.md) | Each account, run once ([D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)) | Persistent | Applied in Security, Lab, and Management |
+| [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) | **Security** ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)) | Persistent | Code delivered, not applied |
+| [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) | **Management** (D-025) | Persistent. Applied after the log bucket. | Code delivered, not applied |
+
+All three keep their state in the owning account's D-026 state bucket.
+
 > **Phase 1 account foundation (historical D-014).** The persistent Packer build stack is live in Security
 > (`security` workspace), and the private golden AMI `ami-0c65176e77736e736` is available
 > to Lab in `us-east-2`. Management's legacy Packer stack was retired on November 22, 2026.
@@ -305,6 +315,8 @@ flowchart LR
 Phase 2A.4 delivers one piece of this early. A minimal organization CloudTrail trail
 records management events from all regions to a dedicated Security log bucket with
 365-day expiry ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)).
+The code is in `terraform/org-trail/log-bucket/` and `terraform/org-trail/trail/`. It isn't
+applied yet.
 Phase 2B extends it rather than duplicating it.
 
 Lines from Config and CloudWatch to centralized storage represent selected exports or
