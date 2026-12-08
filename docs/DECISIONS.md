@@ -866,6 +866,8 @@ repositories and bucket contain the verified B2/B3 artifacts.
   - The workload migrations are Phase 5 work.
   - [OU hierarchy](ARCHITECTURE.md#22-ou-hierarchy-d-023) ·
     [Roadmap](ROADMAP.md#phase-2a--multi-account-governance--identity-engineering)
+  - Implemented 2026-12-08; see
+    [CURRENT_STATE](CURRENT_STATE.md#phase-2a5-organization-structure-applied-2026-12-0708).
 
 ---
 
@@ -1058,3 +1060,5 @@ repositories and bucket contain the verified B2/B3 artifacts.
     still applies: if a later decision ever brings the organization resource into Terraform,
     it supersedes this one, and its lists must keep `cloudtrail`, `iam`, and `sso`.
   - SCP content and attachment remain 2A.7, and account creation 2A.8.
+  - Implemented 2026-12-08; see
+    [CURRENT_STATE](CURRENT_STATE.md#phase-2a5-organization-structure-applied-2026-12-0708).

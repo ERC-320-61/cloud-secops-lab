@@ -5,8 +5,9 @@ OUs and moves the existing Security and Lab member accounts into them. It works 
 [D-027](../../../docs/DECISIONS.md#d-027--organization-management-boundary) boundary: Terraform
 owns the OUs and account placement, and never the organization resource itself.
 
-> **Status: written and checked statically only. Not applied.** Applying it is a separately
-> authorized operator task. Follow
+> **Status: applied and verified (2026-12-08).** See the
+> [apply record](../../../docs/CURRENT_STATE.md#phase-2a5-organization-structure-applied-2026-12-0708).
+> Any change is a separately authorized operator task. Follow
 > [RUNBOOK, Phase 2A.5](../../../docs/RUNBOOK.md#phase-2a5--organization-structure).
 
 ## Lifecycle and state

@@ -417,8 +417,10 @@ Each step needs its own authorization and its own evidence entry in CURRENT_STAT
 
 ## Phase 2A.5 — organization structure
 
-**Status:** code delivered (2026-12-08). **Nothing applied.** Each AWS change below needs
-explicit operator authorization.
+**Status:** steps 0–6 applied and verified by the operator on 2026-12-07/08
+([record](CURRENT_STATE.md#phase-2a5-organization-structure-applied-2026-12-0708)). One
+follow-up is open: confirm the `EnablePolicyType` event in the trail (6e). Any re-run or
+change still needs explicit operator authorization.
 - Decisions: [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)
   (the OU tree) and [D-027](DECISIONS.md#d-027--organization-management-boundary) (what
   Terraform manages).
@@ -471,11 +473,12 @@ It also checks two things:
 
 - **A name mismatch** stops the block. Don't rename the account to fit the code. Change the
   `name` in `main.tf` through a reviewed commit, so the plan shows no rename.
-- **Existing tag keys.** Expect `Enviornment` on both accounts. It's a hand-applied,
-  misspelled key that the root deliberately replaces with `Environment`, keeping the same
-  value (see step 2). Any **other** key is a warning: the root sets only the four default
-  tags and `Environment`, so the plan would show that key being removed. Record it and stop
-  at step 2 if the plan removes it.
+- **Existing tag keys.** Since the 2026-12-08 apply, expect `Environment` and the four
+  default tags. Before it, both accounts carried a hand-applied, misspelled `Enviornment`
+  key, which the first apply deliberately replaced with `Environment`, keeping the same value
+  (see step 2). Any **other** key is a warning: the root sets only the four default tags and
+  `Environment`, so the plan would show that key being removed. Record it and stop at step 2
+  if the plan removes it.
 
 **0b. Load the environment.** This block has no subshell, because later blocks need these
 values. Its first line clears variables left over from earlier sessions: a stray `TF_VAR_*`
@@ -563,9 +566,9 @@ Review the plan before applying. Expect:
 - no "must be replaced", "forces replacement", or destroy
 - no warning from `check "trusted_access_intact"`
 
-One possible extra is acceptable: `close_on_deletion` or `create_govcloud` shown being set to
-`false` on an imported account. These are Terraform-only arguments that make no API call.
-This exception is unverified; record whether it appears.
+One extra is acceptable: `close_on_deletion` and `create_govcloud` shown being set to `false`
+on an imported account. These are Terraform-only arguments that make no API call. Observed
+2026-12-08: both appeared on both accounts.
 
 **Stop on anything else.** Don't apply. Delete the plan file and record the output.
 
@@ -689,6 +692,19 @@ the Security and Lab accounts, 8 targets in all. It fails unless each has exactl
 )
 ```
 
+Compact form for a quick re-check. It prints one line per target, with IDs masked. Expect 8
+lines, each ending in `FullAWSAccess`.
+
+```bash
+p=cloudguard-readonly-mgmt
+ous() { aws organizations list-organizational-units-for-parent --profile "$p" --parent-id "$1" --query 'OrganizationalUnits[].Id' --output text; }
+W="$(aws organizations list-organizational-units-for-parent --profile "$p" --parent-id "$ROOT_ID" --query "OrganizationalUnits[?Name=='Workloads'].Id | [0]" --output text)"
+for t in "$ROOT_ID" $(ous "$ROOT_ID") $(ous "$W") "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$CLOUDGUARD_LAB_ACCOUNT_ID"; do
+  case "$t" in r-*|ou-*) l="${t%%-*}-…" ;; *) l="…${t: -4}" ;; esac
+  echo "$l $(aws organizations list-policies-for-target --profile "$p" --target-id "$t" --filter SERVICE_CONTROL_POLICY --query 'Policies[].Name' --output text)"
+done
+```
+
 **6c. Access still works.** Every one of the eight CLI profiles must still return its role.
 The block shows the masked account and the role name only. The full ARN ends in the session
 name, which can be the operator's sign-in name.
@@ -704,6 +720,18 @@ for p in cloudguard-admin security-admin lab-admin security lab \
   fi
 done
 ```
+
+Compact form: one line per profile with the masked account and the role name, then the two
+harmless reads. Expect eight `…<last4> AWSReservedSSO_<permission set>_…` lines.
+
+```bash
+for p in cloudguard-admin security-admin lab-admin security lab cloudguard-readonly-mgmt cloudguard-readonly-security cloudguard-readonly-lab; do
+  printf '%-30s %s\n' "$p" "$(aws sts get-caller-identity --profile "$p" --query Arn --output text 2>&1 | sed -E 's#^arn:aws:sts::[0-9]{8}([0-9]{4}):assumed-role/([^/]+)/.*$#…\1 \2#')"
+done
+echo "lab VPCs: $(aws ec2 describe-vpcs --profile lab-admin --region us-east-2 --query 'length(Vpcs)' --output text)  security buckets: $(aws s3api list-buckets --profile security-admin --query 'length(Buckets)' --output text)"
+```
+
+On 2026-12-08 the reads returned 1 VPC and 3 buckets.
 
 Then run one harmless read per account. Expect a number, a number, and `ALL`, with no
 `AccessDenied`.
@@ -733,24 +761,61 @@ principals. Expect `cloudtrail.amazonaws.com iam.amazonaws.com sso.amazonaws.com
 )
 ```
 
-**6e. CloudTrail recorded the changes.** Organizations is a global service, and its events
-are recorded in `us-east-1`. Set `START_TIME` to the time printed in step 3. Events can take
-up to about 15 minutes to appear. Expect `CreateOrganizationalUnit: 5`, `MoveAccount: 2`, and
-`EnablePolicyType: 1`.
+**6e. The organization trail recorded the changes.** This reads the trail's own log files,
+not the 90-day event history, so it shows what the durable D-025 evidence contains.
+- **Where.** Organizations is a global service. Its events are logged in `us-east-1`, under
+  the Management account's prefix in the Security log bucket:
+  `AWSLogs/<ORG_ID>/<MANAGEMENT_ACCOUNT_ID>/CloudTrail/us-east-1/<YYYY>/<MM>/<DD>/`.
+- **Profile.** Reading log objects needs `s3:GetObject`, which the read-only profile doesn't
+  have (2A.4 step 5a), so this uses `security-admin`.
+- **Lag.** Delivery takes 5–15 minutes after the event. An event missing soon after the
+  change isn't a failure. Re-run later.
+- **Window.** Set `START_TIME` to the time printed in step 3. The block downloads that UTC
+  day's files. If the steps crossed midnight UTC, run it again for the next day.
+
+The block downloads the day's Management `us-east-1` log files into a temporary directory,
+lists the matching Organizations events, and deletes the directory when it exits. Each line
+shows the time, event name, `errorCode` or `OK`, the OU name (for `CreateOrganizationalUnit`),
+and the first 8 characters of the event ID. It prints no account, OU, or root IDs.
 
 ```bash
 START_TIME=2026-01-01T00:00:00Z   # replace with the time from step 3
-for ev in CreateOrganizationalUnit MoveAccount EnablePolicyType; do
-  n="$(aws cloudtrail lookup-events --profile cloudguard-readonly-mgmt --region us-east-1 \
-        --lookup-attributes "AttributeKey=EventName,AttributeValue=$ev" \
-        --start-time "$START_TIME" --query 'length(Events)' --output text)"
-  echo "$ev: $n"
-done
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  day="${START_TIME:0:10}"; day="${day//-//}"
+  tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' EXIT
+  aws s3 cp --recursive --quiet --exclude '*' --include '*.json.gz' \
+    "s3://cloudguard-org-trail-${CLOUDGUARD_SECURITY_ACCOUNT_ID}/AWSLogs/${CLOUDGUARD_ORG_ID}/${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID}/CloudTrail/us-east-1/${day}/" "$tmp/"
+  python3 - "$tmp" "$START_TIME" <<'PY'
+import gzip, json, pathlib, sys
+root, start = pathlib.Path(sys.argv[1]), sys.argv[2]
+names = ["CreateOrganizationalUnit", "MoveAccount", "TagResource", "UntagResource", "EnablePolicyType"]
+rows = []
+for f in root.rglob("*.json.gz"):
+    with gzip.open(f, "rt") as fh:
+        for e in json.load(fh).get("Records", []):
+            if e.get("eventSource") != "organizations.amazonaws.com" or e.get("eventName") not in names:
+                continue
+            if e.get("eventTime", "") < start:
+                continue
+            ou = (e.get("requestParameters") or {}).get("name") or "-"
+            rows.append((e["eventTime"], e["eventName"], e.get("errorCode") or "OK", ou, e["eventID"][:8]))
+for r in sorted(rows):
+    print("  ".join(r))
+ok = {n: sum(1 for r in rows if r[1] == n and r[2] == "OK") for n in names}
+print("OK counts: " + ", ".join(f"{n}={ok[n]}" for n in names))
+PY
+)
 ```
 
-`lookup-events` reads Management's event history. The organization trail delivers the same
-management events to the Security log bucket, under
-`AWSLogs/<ORG_ID>/<MANAGEMENT_ACCOUNT_ID>/CloudTrail/us-east-1/`.
+Expect these **OK** counts: `CreateOrganizationalUnit=5`, `MoveAccount=2`,
+`TagResource=2`, `UntagResource=2` (the `Environment` tag fix), and `EnablePolicyType=1`.
+- **Count only `OK` lines.** Terraform creates the OUs in parallel. Organizations refuses
+  some concurrent creates with `ConcurrentModificationException`, and the provider retries
+  them. Those refused attempts appear as extra lines with that `errorCode`. They're expected,
+  and step 4 confirms no extra OUs exist. On 2026-12-08 there were 3.
+- The trail recording refused attempts as well as successes is the intended D-025 property.
 
 Record the results in [CURRENT_STATE.md](CURRENT_STATE.md): the plan summary, the structure,
 the policy type, the 8 attachments, the access checks, D-024 and D-025, the event counts, and
