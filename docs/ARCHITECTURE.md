@@ -26,8 +26,8 @@ layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Pa
 | Root | Account | Lifecycle | State |
 | --- | --- | --- | --- |
 | [terraform/bootstrap/state-backend/](../terraform/bootstrap/state-backend/README.md) | Each account, run once ([D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)) | Persistent | Applied in Security, Lab, and Management |
-| [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) | **Security** ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)) | Persistent | Code delivered, not applied |
-| [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) | **Management** (D-025) | Persistent. Applied after the log bucket. | Code delivered, not applied |
+| [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) | **Security** ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)) | Persistent | Applied and verified (2026-12-07/08) |
+| [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) | **Management** (D-025) | Persistent. Applied after the log bucket. | Applied and verified (2026-12-08) |
 
 All three keep their state in the owning account's D-026 state bucket.
 
@@ -229,8 +229,8 @@ exception
 [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement) accepts this
 layout. It's the target, not the current placement. On 2026-12-07 all three existing
 accounts sat directly under the root, with no OUs and no enabled policy types.
-- 2A.4 starts the [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
-  organization trail first.
+- 2A.4 put the [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
+  organization trail in place first. It has been logging since 2026-12-08.
 - 2A.5 creates the OUs, moves Security and Lab, and enables the SCP policy type. AWS's
   `FullAWSAccess` stays attached, and baseline guardrails are added as deny-style SCPs.
 - 2A.7 pilots the baseline SCPs on the Sandbox OU.
@@ -315,8 +315,8 @@ flowchart LR
 Phase 2A.4 delivers one piece of this early. A minimal organization CloudTrail trail
 records management events from all regions to a dedicated Security log bucket with
 365-day expiry ([D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)).
-The code is in `terraform/org-trail/log-bucket/` and `terraform/org-trail/trail/`. It isn't
-applied yet.
+The code is in `terraform/org-trail/log-bucket/` and `terraform/org-trail/trail/`. It was
+applied and verified on 2026-12-07/08.
 Phase 2B extends it rather than duplicating it.
 
 Lines from Config and CloudWatch to centralized storage represent selected exports or
