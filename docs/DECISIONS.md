@@ -933,6 +933,8 @@ repositories and bucket contain the verified B2/B3 artifacts.
   - It must be recording before the first OU or policy-type change (2A.5).
   - Phase 2B builds on this trail and bucket instead of creating a second copy of
     management events.
+  - Implemented 2026-12-08; see
+    [CURRENT_STATE](CURRENT_STATE.md#phase-2a4-organization-trail-applied-2026-12-0708).
 
 ---
 

@@ -86,15 +86,17 @@ state, security service, or workload changes require separate authorization.
 
 ## Phase 2A.4 — organization trail
 
-**Status:** code delivered (2026-12-07). **Nothing applied.** Each AWS change below needs
-explicit operator authorization. [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
+**Status:** steps 0–5 applied and verified by the operator on 2026-12-07/08
+([record](CURRENT_STATE.md#phase-2a4-organization-trail-applied-2026-12-0708)). Step 6 is a
+separately authorized follow-up. Any re-run or change still needs explicit operator
+authorization. [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
 is the decision. The roots are
 [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) (Security) and
 [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) (Management).
 
 Order: **0** environment → **1** trusted access (Management) → **2** log bucket (Security) →
 **3** trail (Management) → **4** verify → **5** deny tests. Step **6** is a design only.
-2A.5 (OUs and the SCP policy type) waits until step 4 passes.
+2A.5 (OUs and the SCP policy type) waits until step 4 passes. Step 4 passed on 2026-12-08.
 
 **How to run these blocks.** Run them in bash from the repository root, one block at a time.
 - None of them uses top-level `set -e`, because pasted into a terminal that closes the
@@ -123,9 +125,12 @@ call under `cloudguard-readonly-mgmt`, and the ID is shown masked.
 ```
 
 The second block loads the values into the current shell. It has no subshell, because later
-blocks need these values.
+blocks need these values. Its first line clears variables left over from earlier sessions,
+because a stray `TF_VAR_*` or `AWS_PROFILE` from another account would otherwise feed a plan
+or a CLI call the wrong account's value.
 
 ```bash
+unset TF_VAR_expected_account_id TF_VAR_management_account_id TF_VAR_organization_id TF_VAR_log_bucket_name AWS_PROFILE
 set -a; . ./.env.local; set +a
 BOOT="$PWD/terraform/bootstrap/state-backend"   # holds the Git-ignored backend.<account>.hcl files
 A=terraform/org-trail/log-bucket
@@ -333,8 +338,10 @@ done
 
 **4d. Log file integrity.** Run this after the first hourly digest file. Reading the digest
 and log objects needs `s3:GetObject` in Security, which the read-only profile doesn't have, so
-this uses `security-admin`. Set `APPLY_TIME` to the UTC time recorded in step 3c. Expect every
-digest and log file to be reported valid. Repeat with `--account-id` for Security and Lab.
+this uses `security-admin`. Run from Security, `validate-logs` resolves the organization
+trail by its ARN (verified 2026-12-08: "1/1 digest files valid" for the
+initial window). Set `APPLY_TIME` to the UTC time recorded in step 3c. Expect every digest and
+log file to be reported valid. Repeat with `--account-id` for Security and Lab.
 
 ```bash
 APPLY_TIME=2026-01-01T00:00:00Z   # replace with the time from step 3c
@@ -343,9 +350,7 @@ aws cloudtrail validate-logs --profile security-admin --region us-east-2 \
   --start-time "$APPLY_TIME"
 ```
 
-This step is unverified. If `validate-logs` can't resolve the trail from the Security
-account, record the error as a gap. Don't widen any read-only permission set to work around
-it.
+Don't widen any read-only permission set to run this step.
 
 Record the results in [CURRENT_STATE.md](CURRENT_STATE.md): trail status, the three account
 prefixes, the shadow-trail checks, validation, and which profile each check used.
@@ -358,10 +363,14 @@ into the current shell. The second must fail with `403` (Forbidden). This shows 
 not the bucket policy.
 
 ```bash
-KEY="$(aws s3api list-objects-v2 --profile security-admin --bucket "$LOG_BUCKET" \
-  --prefix "AWSLogs/$CLOUDGUARD_ORG_ID/$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID/CloudTrail/" \
-  --no-paginate --max-keys 1 --query 'Contents[0].Key' --output text)"; echo "${KEY##*/}"
+KEY="$(aws s3 ls "s3://$LOG_BUCKET/AWSLogs/$CLOUDGUARD_ORG_ID/$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID/CloudTrail/" --recursive --profile security-admin | awk '/\.json\.gz$/{print $4; exit}')"; echo "KEY=[${KEY##*/}]"
 ```
+
+- The CLI may print a broken-pipe message. It's harmless: `awk` exits after the first match.
+- An earlier form, `list-objects-v2 … --query 'Contents[0].Key' --output text`, returned
+  `None` or an empty value under CLI pagination. Don't use it.
+- **Continue only if `KEY=[...]` shows a real `.json.gz` name.** With an empty or wrong key,
+  the next command returns `404`, which means the key is wrong, not that the test passed.
 
 ```bash
 aws s3api head-object --profile cloudguard-readonly-security --bucket "$LOG_BUCKET" --key "$KEY"

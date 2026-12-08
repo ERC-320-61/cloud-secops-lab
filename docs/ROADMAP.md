@@ -11,7 +11,7 @@ capabilities, **Validated** evidence, and **Deferred** scope.
 | --- | --- | --- |
 | 0 | Repository / Project Foundation | Complete |
 | 1 | Private Wazuh Platform | Complete |
-| 2A | Multi-Account Governance & Identity Engineering | In progress (2A.1–2A.3 gate complete; 2A.4 code delivered, apply pending) |
+| 2A | Multi-Account Governance & Identity Engineering | In progress (2A.1–2A.4 complete; 2A.5 next) |
 | 2B | AWS Security Sources & Centralized Telemetry | Planned |
 | 3 | Hybrid Security Data Integration | Planned |
 | 4 | Selective Automated Response | Planned |
@@ -152,7 +152,7 @@ Security resources and the retained Management rollback artifacts were verified 
 
 **Prerequisites and dependencies.**
 - Completed Phase 0 and Phase 1 foundation and the approved six-account direction.
-- 2A.1 and 2A.2 are complete, and the 2A.3 gate is met. The order below follows
+- 2A.1, 2A.2, and 2A.4 are complete, and the 2A.3 gate is met. The order below follows
   [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement),
   [D-024](DECISIONS.md#d-024--centralized-root-access-and-iam-delegated-administration), and
   [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a).
@@ -163,7 +163,7 @@ Security resources and the retained Management rollback artifacts were verified 
 | **2A.1 Read-only organizational discovery — Complete** | Verified caller and a sanitized inventory of accounts, root, OUs, policy types and attachments, delegated administration, trusted services, IAM Identity Center, cross-account roles, and gaps. Ran 2026-12-07 under `CloudGuardReadOnly`. [Summary](CURRENT_STATE.md#phase-2a1-read-only-discovery-december-7) |
 | **2A.2 OU design and decisions — Complete** | OU structure, SCP inheritance, pilot target, and workload placement (D-023). Centralized root access and IAM delegation (D-024). Minimal organization trail (D-025). |
 | **2A.3 IaC safety baseline — Gate met** | Backup verified, [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends) backends live in Security, Lab, and Management, and CI required on `main` (2026-12-07, [record](CURRENT_STATE.md#d-026-state-backends-bootstrapped-2026-12-07)). New Phase 2A roots may now be applied, each with its own authorization. Follow-ups stay open; see the bullets below this table. |
-| **2A.4 Minimal organization trail (D-025) — Code delivered; apply pending authorization** | Two roots on the new state backends: first [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) in Security, then [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) in Management. Written and statically checked on 2026-12-07; nothing applied. Procedure: [RUNBOOK](RUNBOOK.md#phase-2a4--organization-trail) (trusted access → log bucket → trail → verify → deny tests). Verify it's recording before 2A.5, then retire the stopped `app-logging` trail after inventorying its bucket, key, and log group. |
+| **2A.4 Minimal organization trail (D-025) — Complete (2026-12-08)** | Two roots on the new state backends: first [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) in Security, then [terraform/org-trail/trail/](../terraform/org-trail/trail/README.md) in Management. Applied by the operator from reviewed saved plans; the trail `cloudguard-org-trail` has been logging since 2026-12-08T03:39:53Z. Logging, delivery from all three accounts, member-account visibility, digest validation, and two deny tests are verified ([record](CURRENT_STATE.md#phase-2a4-organization-trail-applied-2026-12-0708), [procedure](RUNBOOK.md#phase-2a4--organization-trail)). Follow-ups, each separately authorized: retire the stopped `app-logging` trail and its bucket, key, and log group (runbook step 6); optionally re-run `validate-logs` after the first hourly digests. |
 | 2A.5 Organization structure (D-023) | Create the Security, Sandbox, Workloads, NonProduction, and Production OUs. Move Security and Lab. Enable the SCP policy type, keeping `FullAWSAccess` attached. Record the rollback procedure. |
 | 2A.6 Root access verification and break-glass (D-024) | Confirm the member-account root credential state. Decide the `OrganizationAccountAccessRole` posture. Delete the Management IAM user's inactive access key and set an account password policy. Test break-glass through the Management root user. |
 | 2A.7 Baseline SCP pilot | Reviewed deny-style baseline guardrails, piloted on the Sandbox OU (Lab). Record inheritance, exceptions, allow and deny results, and the rollback procedure. Must be complete before 2A.8. |
@@ -233,7 +233,7 @@ backup is verified, the backend design and live backends are in place, and CI is
   (D-023–D-025).
 - 2A.3 gate: the state backup is verified, the backend and recovery plan is reviewed, and
   baseline CI runs on the repository before any new 2A root is applied. **Met 2026-12-07.**
-- Organization trail recording before the first OU or policy-type change.
+- Organization trail recording before the first OU or policy-type change. **Met 2026-12-08.**
 - OUs created, Security and Lab placed, and the SCP policy type enabled with
   `FullAWSAccess` retained.
 - Member-account root credential state verified, the `OrganizationAccountAccessRole`

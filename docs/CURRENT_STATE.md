@@ -13,13 +13,13 @@
 
 | Field | Value |
 | --- | --- |
-| Last updated | 2026-12-07 |
-| Latest work | [Phase 2A.4 organization trail code](#phase-2a4-organization-trail-code-2026-12-07): two new persistent roots, `terraform/org-trail/log-bucket/` (Security) and `terraform/org-trail/trail/` (Management), their [runbook procedure](RUNBOOK.md#phase-2a4--organization-trail), and CI wiring. **Nothing applied.** Committed locally on `feat/2a4-org-trail`. The operator pushes it. Earlier the same day: the [HCSEC-2026-64 response](#hcsec-2026-64-response-2026-12-07) (freeze in place) and the [D-026 bootstraps](#d-026-state-backends-bootstrapped-2026-12-07), which closed the 2A.3 gate. |
-| Git closeout | `main` is `e46a2ea`, which merged PR #5 (`chore/2a3-bootstrap-record`: the bootstrap record and the HCSEC-2026-64 response). The 2A.4 code is one local commit on `feat/2a4-org-trail`, branched from `e46a2ea`. It is not pushed yet, and no PR is open. |
-| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1 and 2A.2 complete, and the 2A.3 gate is met. 2A.3 follow-ups stay open, each separately authorized. 2A.4 code is delivered; its apply awaits authorization.** |
+| Last updated | 2026-12-08 |
+| Latest work | [Phase 2A.4 organization trail applied](#phase-2a4-organization-trail-applied-2026-12-0708): the operator enabled CloudTrail trusted access, applied the Security log bucket and the Management organization trail from reviewed saved plans, and verified logging, delivery from all three accounts, member-account visibility, digest validation, and two deny tests. The trail `cloudguard-org-trail` has been logging since 2026-12-08T03:39:53Z. Before that, the same day: the [2A.4 code](#phase-2a4-organization-trail-code-2026-12-07), the [HCSEC-2026-64 response](#hcsec-2026-64-response-2026-12-07) (freeze in place), and the [D-026 bootstraps](#d-026-state-backends-bootstrapped-2026-12-07). |
+| Git closeout | `main` is `534ee63`, which merged PR #6 (`feat/2a4-org-trail`: the two org-trail roots, the runbook procedure, and CI wiring). This apply record is one local commit on `chore/2a4-trail-record`, branched from `534ee63`. The operator pushes it. |
+| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.4 complete (the 2A.3 gate is met; 2A.4 applied and verified 2026-12-08). 2A.5 is next. 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
 | Accounts | Management, Security, and Lab exist, all directly under the organization root with no OUs (verified 2026-12-07). The D-023 OU structure is decided but not created (2A.5). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
-| Next task | [2A.4 apply (operator)](#exact-next-logical-task): trusted access → root A (log bucket, Security) → root B (trail, Management) → verify. Each AWS change needs explicit authorization. See [Do NOT work on yet](#do-not-work-on-yet). |
+| Next task | [2A.5 organization structure (D-023)](#exact-next-logical-task): create the OUs, move Security and Lab, enable the SCP policy type. Writing the code is allowed; applying it needs explicit authorization. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
@@ -29,10 +29,79 @@ Preserve the empty Lab runtime state and pre-teardown backup, all persistent sta
 backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
 Verify branch and working-tree state before any later Git integration.
 
+### Phase 2A.4 organization trail applied (2026-12-07/08)
+
+**How it ran.** The operator ran every step by following
+[RUNBOOK, Phase 2A.4](RUNBOOK.md#phase-2a4--organization-trail). Each change was applied from a
+reviewed saved plan, after an STS check of the target account. Account IDs are masked:
+Management …6328, Security …1976, Lab …1626. The organization ID is `o-…s8x9`.
+
+**Step 1, trusted access** (Management, `cloudguard-admin`).
+- `cloudtrail.amazonaws.com` was enabled in AWS Organizations on 2026-12-07.
+- Verified read-only: the enabled service principals are `cloudtrail`, `iam`, and `sso`.
+
+**Step 2, log bucket root** (Security, `security-admin`).
+- `lockcheck`: 0 new hashes.
+- Plan: **7 to add, 0 to change, 0 to destroy**. The bucket policy's `aws:SourceArn` is the
+  Management trail ARN in `us-east-2`.
+- Applied. Bucket: `cloudguard-org-trail-…1976`.
+- **Saved-plan evidence.** The apply warned that a stray shell `TF_VAR_expected_account_id`
+  was ignored, because a saved plan fixes its variables. The stray value was Management's,
+  left over from the bootstrap session. The applied plan used the Security value. This shows
+  the saved-plan discipline protecting the apply. The runbook's step 0 now unsets such
+  variables first.
+
+**Step 3, trail root** (Management, `cloudguard-admin`).
+- `lockcheck`: 0 new hashes.
+- Plan: **1 to add**. It is an organization trail, multi-Region, with global service events,
+  log file validation, and a Management-events-only selector. It has no KMS key, SNS topic,
+  CloudWatch Logs delivery, or Insights.
+- Applied at **2026-12-08T03:39:53Z**. Trail: `cloudguard-org-trail`, home Region `us-east-2`.
+
+**Step 4, verification.**
+- **4a.** `IsLogging` is `True` (`cloudguard-readonly-mgmt`).
+- **4b.** Log objects arrived for all three accounts under
+  `AWSLogs/o-…s8x9/<account>/CloudTrail/`. The listing worked under
+  `cloudguard-readonly-security`; no admin profile was needed.
+
+  | Account | First check | About 25 minutes later |
+  | --- | --- | --- |
+  | Management …6328 | 4 | — |
+  | Security …1976 | 1 | — |
+  | Lab …1626 | 0 | 2 |
+
+- **4c.** Security and Lab both report the organization trail as `True True us-east-2`
+  (`cloudguard-readonly-security`, `cloudguard-readonly-lab`).
+- **4d.** `validate-logs` under `security-admin`, run from Security, resolved the
+  organization trail and reported "1/1 digest files valid" for the initial window. This
+  closes the "unverified" note in the [2A.4 code record](#phase-2a4-organization-trail-code-2026-12-07).
+  - Optional follow-up: re-run it after the first hourly digests, so it covers log files too.
+
+**Step 5, deny tests.**
+- **5a.** `head-object` on a real log object under `cloudguard-readonly-security` returned
+  **403 Forbidden**. This is an IAM-side deny: `SecurityAudit` has no `s3:GetObject`.
+- **5b.** `delete-object` on a non-existent key under `security-admin` returned
+  **AccessDenied** "with an explicit deny in a resource-based policy", twice. This is the
+  `DenyLogDeletion` bucket policy denying an administrator.
+
+**Runbook fixes from this run.**
+- The 5a key-selection command (`list-objects-v2 … --query 'Contents[0].Key'`) returned
+  `None` or an empty value under CLI pagination. It's replaced with an `aws s3 ls | awk` form.
+- Step 0 now unsets stray `TF_VAR_*` and `AWS_PROFILE` values from earlier sessions.
+- 4d is no longer marked unverified.
+
+**Still open.**
+- **Step 6**, retiring the stopped `app-logging` trail and its bucket, log group, and KMS key,
+  is a separately authorized follow-up.
+- The optional 4d re-run.
+
+**Gate.** The organization trail is recording, so the D-025 precondition for 2A.5 is met.
+
 ### Phase 2A.4 organization trail code (2026-12-07)
 
-**Written, not applied.** No AWS CLI, `terraform init`, `plan`, `apply`, or Packer command
-ran.
+**Written, not applied, at the time.** No AWS CLI, `terraform init`, `plan`, `apply`, or
+Packer command ran in this task. The roots were applied later; see
+[Phase 2A.4 organization trail applied](#phase-2a4-organization-trail-applied-2026-12-0708).
 
 **The two roots.** Both are persistent and follow the D-026 conventions:
 - partial `backend "s3" {}`
@@ -92,7 +161,8 @@ in order: environment, trusted access, root A, root B, verification, deny tests,
   full history.
 - Not run locally: `terraform init` and `validate` (CI only). Nothing was checked against
   AWS. In particular, `validate-logs` run from the Security account for an organization
-  trail (runbook step 4d) is unverified.
+  trail (runbook step 4d) was unverified. The apply run
+  [verified it](#phase-2a4-organization-trail-applied-2026-12-0708).
 
 ### HCSEC-2026-64 response (2026-12-07)
 
@@ -1145,12 +1215,13 @@ to isn't being recreated).
 
 ## Planned capabilities
 
-- **Phase 2A:** Work items in order. 2A.1 and 2A.2 are complete.
+- **Phase 2A:** Work items in order. 2A.1–2A.4 are complete.
   1. Read-only discovery (2A.1). Complete.
   2. OU design and decisions D-023–D-025 (2A.2). Complete.
   3. IaC safety baseline (2A.3): state backup, backend and recovery, baseline CI, and the
-     account-settings design.
-  4. Minimal organization trail (2A.4, D-025). This is the first root on the new backend.
+     account-settings design. Gate met; follow-ups open.
+  4. Minimal organization trail (2A.4, D-025). Complete (2026-12-08). The `app-logging`
+     retirement is an open follow-up.
   5. Organization structure (2A.5): create the OUs, move Security and Lab, and enable SCPs.
   6. Root access verification and break-glass (2A.6, D-024).
   7. Baseline SCP pilot on the Sandbox OU (2A.7).
@@ -1271,7 +1342,7 @@ confirmed that all images and objects survived. Whether to prune older versions 
 | --- | --- |
 | `OrganizationAccountAccessRole` posture (keep with conditions, or remove) and member-account root credential state | 2A.6, before 2A.8 provisioning (D-024) |
 | Workforce access and recovery, SCP baseline content, RCP scope, IAM boundaries (including for permission sets) and deployment trust | 2A.7 and 2A.9–2A.13 |
-| Keep or delete the stopped `app-logging` trail's 0.6 MB of 2024 logs, then retire its KMS key (about $1/month) and log group | 2A.4 (D-025). The [inventory](#management-workload-inventory-2026-12-07) has the facts. |
+| Keep or delete the stopped `app-logging` trail's 0.6 MB of 2024 logs, then retire its KMS key (about $1/month) and log group | 2A.4 follow-up (D-025, [runbook step 6](RUNBOOK.md#step-6--retire-the-stopped-app-logging-trail-design-only)), separately authorized. The new organization trail is verified, so this is unblocked. The [inventory](#management-workload-inventory-2026-12-07) has the facts. |
 | Authorize each Phase 1 state migration (one root at a time) and the recovery drill | 2A.3 follow-up. The D-026 backends are live in Security, Lab, and Management (2026-12-07). Each migration needs separate authorization. The four Phase 1 roots stay on local state until then. |
 | Packer execution role breadth: EC2 actions and image or snapshot attribute permissions on all resources | 2A.3 design of tag conditions and snapshot block-public-access (image block-public-access is already on). See D-013. Code and settings changes need separate authorization. |
 | Cost alert thresholds and allocation tags, approved cost envelope, preventive SCPs | 2A.14 and 2B. Charter amounts are provisional. The operator reads the billing baseline in the Billing console. |
@@ -1283,38 +1354,36 @@ confirmed that all images and objects survived. Whether to prune older versions 
 
 ## Exact next logical task
 
-**2A.4 apply (operator): trusted access → root A → root B → verify.**
-The code is delivered (see [Phase 2A.4 organization trail code](#phase-2a4-organization-trail-code-2026-12-07)).
-Follow [RUNBOOK, Phase 2A.4](RUNBOOK.md#phase-2a4--organization-trail) step by step. Each AWS
-change needs explicit operator authorization.
+**2A.5 — organization structure
+([D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)).**
+- Create the Security, Sandbox, Workloads, NonProduction, and Production OUs.
+  NonProduction and Production sit under Workloads.
+- Move Security and Lab into their OUs: Security into Security, Lab into Sandbox.
+- Enable the SCP policy type, keeping AWS's `FullAWSAccess` attached.
+- Record the rollback procedure.
+
+Writing the 2A.5 code and runbook procedure is allowed now. **Applying it** (any OU creation,
+account move, or policy-type change) needs explicit operator authorization.
 
 Prerequisites:
-- The 2A.4 PR is merged with all CI checks green, including `terraform validate` for both
-  new roots.
-- `.env.local` has `CLOUDGUARD_ORG_ID` (runbook step 0).
-- The HCSEC-2026-64 freeze holds. `lockcheck` must print 0 after each `init`, or stop.
+- The organization trail is recording. **Met** on 2026-12-08
+  ([record](#phase-2a4-organization-trail-applied-2026-12-0708)), so every 2A.5 change lands in
+  durable audit evidence.
+- The HCSEC-2026-64 freeze holds. Any new root needs a committed lock file and `lockcheck`
+  printing 0 after `init`.
 
-Steps:
-1. **Trusted access** (Management, `cloudguard-admin`): enable it for
-   `cloudtrail.amazonaws.com` and verify read-only.
-2. **Root A** (Security, `security-admin`): `init` and `lockcheck`, then a saved plan
-   showing **7 to add**, then apply.
-3. **Root B** (Management, `cloudguard-admin`): `init` and `lockcheck`, then a saved plan
-   showing **1 to add**, then apply.
-4. **Verify:**
-   - `IsLogging` is true
-   - log objects for all three accounts under `AWSLogs/<ORG_ID>/`
-   - the shadow trail is visible in Security and Lab
-   - `validate-logs` after the first digest
-5. **Deny tests:**
-   - the read-only profile can't read a log object
-   - `security-admin` gets `AccessDenied` deleting a non-existent key
-6. Record the evidence here.
+**Warning.** If `aws_organizations_organization` is imported into Terraform, its
+`aws_service_access_principals` **must** keep `cloudtrail.amazonaws.com`, `iam.amazonaws.com`,
+and `sso.amazonaws.com`. Terraform disables any principal missing from that list. That would
+break the organization trail, IAM delegated administration (D-024), or IAM Identity Center.
+The same applies to `enabled_policy_types`: list only what 2A.5 enables.
 
-The `app-logging` retirement (runbook step 6) is a separately authorized task after step 4
-passes. **2A.5 stays blocked until the trail is verified as logging.**
+Open 2A.4 follow-ups, each separately authorized; neither blocks 2A.5:
+- Retire the stopped `app-logging` trail
+  ([runbook step 6](RUNBOOK.md#step-6--retire-the-stopped-app-logging-trail-design-only)).
+- Optionally re-run `validate-logs` (step 4d) after the first hourly digests, to cover log files.
 
-2A.3 follow-ups stay open. Each one is separately authorized and none blocks 2A.4:
+2A.3 follow-ups stay open. Each one is separately authorized and none blocks 2A.5:
 - Phase 1 state migration, one root at a time, after a fresh encrypted backup. It brings in
   the account guards, `backend.tf`, `prevent_destroy`, and the empty default security group
   from the [design](designs/2A3-iac-safety-baseline.md) and the
@@ -1345,13 +1414,13 @@ until its roadmap item is reached and explicitly authorized:
   - no new Terraform, provider, Packer, or plugin versions
   - no AMI rebuild
 
-- **Applying** the 2A.4 roots (`terraform/org-trail/log-bucket/`, `terraform/org-trail/trail/`),
-  enabling CloudTrail trusted access, any other CloudTrail creation, and removal of the
-  `app-logging` trail. The code is written. Each AWS change needs explicit authorization.
-- OU creation, account moves, and enabling the SCP or any other policy type (2A.5). **Blocked
-  until the organization trail is verified as logging** (runbook step 4).
-- SCP, RCP, or any other organization policy creation or attachment. Wait for 2A.7 and
-  2A.10.
+- Changes to the 2A.4 organization trail, its log bucket, or CloudTrail trusted access; any
+  other CloudTrail creation; and removal of the `app-logging` trail (runbook step 6). Each
+  needs explicit authorization.
+- **Applying** 2A.5: OU creation, account moves, and enabling the SCP or any other policy
+  type. Writing the 2A.5 code is allowed; applying it needs explicit authorization.
+- SCP content, and SCP, RCP, or any other organization policy creation or attachment. SCP
+  content and attachment stay in 2A.7; RCPs wait for 2A.10.
 - Account creation or closure. Wait for 2A.8.
 - Changes to member-account root credentials, `OrganizationAccountAccessRole`, the
   Management IAM user (its key or password policy), or IAM delegated administration. Wait
@@ -1370,8 +1439,12 @@ until its roadmap item is reached and explicitly authorized:
 
 ### Latest documentation milestone
 
-The latest milestone is the [D-026 bootstrap record](#d-026-state-backends-bootstrapped-2026-12-07)
-(2026-12-07), which closed the 2A.3 gate. It updated `README.md`, `AGENTS.md`,
+The latest milestone is the
+[2A.4 apply record](#phase-2a4-organization-trail-applied-2026-12-0708) (2026-12-08). It updated
+`README.md`, `AGENTS.md`, `docs/{CURRENT_STATE,ROADMAP,DECISIONS,ARCHITECTURE,RUNBOOK}.md`.
+Before it came the [2A.4 code](#phase-2a4-organization-trail-code-2026-12-07) and the
+[D-026 bootstrap record](#d-026-state-backends-bootstrapped-2026-12-07)
+(2026-12-07), which closed the 2A.3 gate. The bootstrap record updated `README.md`, `AGENTS.md`,
 `docs/{CURRENT_STATE,ROADMAP,DECISIONS,ARCHITECTURE}.md`, the
 [2A.3 design](designs/2A3-iac-safety-baseline.md), and the bootstrap README. Before it came
 the [Phase 2A.3 IaC safety baseline](#phase-2a3-iac-safety-baseline-december-7) and the
@@ -1453,8 +1526,8 @@ logic and an old Wazuh version and must not be copied wholesale.
   D-018 → D-026). Each split is justified by a materially different lifecycle, and for
   `wazuh-artifacts/` and `wazuh-runtime-identity/`, by cross-account ownership. The bootstrap
   root runs once per account and is applied in Security, Lab, and Management. Don't add
-  others speculatively. 2A.4 adds two roots on the new backends: a Security log-bucket root,
-  then a Management organization-trail root.
+  others speculatively. 2A.4 added two roots on the new backends, a Security log-bucket root
+  and then a Management organization-trail root. Both were applied on 2026-12-07/08.
 - **PB-4 / D-013 + D-015:** the execution-role policy is derived from the *current*
   `amazon-ebs` config, which now includes `ami_users` / `snapshot_users` → it grants
   `ec2:ModifyImageAttribute` / `ec2:ModifySnapshotAttribute` scoped to this region's
