@@ -31,6 +31,7 @@ env:
     terraform/bootstrap/state-backend
     terraform/org-trail/log-bucket
     terraform/org-trail/trail
+    terraform/organization/structure
 
 jobs:
   terraform:

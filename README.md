@@ -16,7 +16,9 @@ Lab, and Management, and baseline CI is required on `main`. The
 state migration remain as separately authorized follow-ups. **2A.4 is complete:** the minimal
 organization CloudTrail trail has been logging to a Security log bucket since December 8,
 2026, with delivery, digest validation, and deny tests verified. **2A.5, the organization
-structure, is next.**
+structure, is next:** its Terraform root and
+[D-027](docs/DECISIONS.md#d-027--organization-management-boundary) boundary are written, and
+the apply awaits authorization.
 The December 3, 2026 Lab run proved private Wazuh deployment, first boot, Dashboard sign-in
 through SSM, authenticated Manager API connectivity, and runtime-only teardown. All 13
 runtime resources were removed and the persistent resources were reverified.
@@ -62,7 +64,7 @@ flowchart LR
 | [Architecture](docs/ARCHITECTURE.md) | Current infrastructure, six-account target, proposed OU layout, and security data paths. |
 | [Roadmap](docs/ROADMAP.md) | Phases 0–7, dependencies, deliverables, and measurable exit criteria. |
 | [Decision log](docs/DECISIONS.md) | Current and historical architecture decisions. |
-| [Runbook](docs/RUNBOOK.md) | Validated Phase 1 procedures, Phase 2A discovery scope, and the Phase 2A.4 organization trail procedure. |
+| [Runbook](docs/RUNBOOK.md) | Validated Phase 1 procedures, Phase 2A discovery scope, and the Phase 2A.4 organization trail and Phase 2A.5 organization structure procedures. |
 | [Designs](docs/designs/) | Detailed designs behind roadmap items: the [2A.3 IaC safety baseline](docs/designs/2A3-iac-safety-baseline.md) and the [checkov baseline triage](docs/designs/checkov-baseline.md). |
 
 ## Repository layout
@@ -93,8 +95,9 @@ terraform/wazuh-project/      Terraform root - disposable Wazuh runtime — LAB 
   providers.tf variables.tf networking.tf endpoints.tf security.tf ec2.tf outputs.tf  apply LAST; owns no IAM/ECR/S3
   scripts/install-wazuh.sh.tftpl    EC2 user-data template — ECR registry passed in explicitly (D-017)
 terraform/bootstrap/state-backend/  Terraform root - per-account S3 state bucket (D-026), applied once per account   APPLIED (Security, Lab, Management)
-terraform/org-trail/log-bucket/     Terraform root - persistent organization trail log bucket — SECURITY account (D-025)   NOT APPLIED
-terraform/org-trail/trail/          Terraform root - persistent organization CloudTrail trail — MANAGEMENT account (D-025)   NOT APPLIED; apply AFTER log-bucket
+terraform/org-trail/log-bucket/     Terraform root - persistent organization trail log bucket — SECURITY account (D-025)   APPLIED (2026-12-07/08)
+terraform/org-trail/trail/          Terraform root - persistent organization CloudTrail trail — MANAGEMENT account (D-025)   APPLIED (2026-12-08); applied AFTER log-bucket
+terraform/organization/structure/   Terraform root - OUs + imported Security/Lab placement — MANAGEMENT account (D-023/D-027)   NOT APPLIED; apply AFTER the trail is recording
 ```
 
 No longer present: `terraform/wazuh-project/roles.tf` — moved to

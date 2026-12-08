@@ -1003,3 +1003,58 @@ repositories and bucket contain the verified B2/B3 artifacts.
   - Operators must keep `backend.hcl` and `backend.*.hcl` files out of Git (`.gitignore`).
   - Bootstrapped in Security, Lab and Management on 2026-12-07; see
     [CURRENT_STATE](CURRENT_STATE.md#d-026-state-backends-bootstrapped-2026-12-07).
+
+---
+
+## D-027 — Organization management boundary
+
+- **Status:** Accepted (2026-12-08). Phase 2A.5 decision. It builds on D-023, D-024, D-025,
+  and D-026.
+- **Context:**
+  - 2A.5 creates the D-023 OUs and moves the existing Security and Lab accounts into them.
+  - The Terraform resource `aws_organizations_organization` holds the organization's
+    `aws_service_access_principals`, `enabled_policy_types`, and `feature_set` as complete
+    lists. Terraform disables anything missing from those lists.
+  - Three trusted principals carry live dependencies: `sso.amazonaws.com` (IAM Identity
+    Center), `iam.amazonaws.com` (IAM delegated administration and centralized root
+    access, D-024), and `cloudtrail.amazonaws.com` (the organization trail, D-025).
+- **Decision:**
+  - **Terraform manages the OUs and the OU placement of member accounts**, in one Management
+    root, `terraform/organization/structure/`, on the D-026 backend (key
+    `organization/structure/terraform.tfstate`).
+  - **`aws_organizations_organization` is not managed by Terraform.** It is read only
+    through its data source. Organization-wide toggles (trusted service access, enabled
+    policy types, and the feature set) change only through reviewed, recorded CLI steps in
+    the RUNBOOK. The 2A.5 SCP policy type enablement is the first such step under this
+    decision.
+  - **Existing member accounts are imported, not created.**
+    - Each has `prevent_destroy`, and `close_on_deletion` stays `false`.
+    - `ignore_changes` covers attributes the Organizations API can't read back after
+      creation: `role_name` and `iam_user_access_to_billing`.
+    - An account leaves Terraform management only through a `removed` block with
+      `destroy = false`, never through a destroy.
+  - **Account emails** come from the Git-ignored `.env.local`, filled by a read-only
+    `describe-account` call, and are never committed. The variables are `sensitive`.
+  - **The Management account** stays at the root and is not managed by this root.
+  - **New accounts** (Development, QA, and Production in 2A.8) will be created by this root,
+    with `parent_id` set to their target OU.
+- **Rationale:**
+  - The organization resource is a single point of failure for the whole organization: one
+    incomplete list in a plan can switch off IAM Identity Center, IAM delegated
+    administration, or the organization trail. These toggles change rarely, so a recorded
+    CLI step costs little and removes that risk.
+  - OUs and account placement are the parts that grow (2A.8 adds three accounts), and
+    benefit from reviewed plans and state.
+  - Importing keeps the existing accounts intact, and `prevent_destroy` with
+    `close_on_deletion = false` means no plan can remove or close an account.
+- **Consequences:**
+  - `terraform/organization/structure/` is a new persistent root, justified by its distinct
+    ownership of the organization's structure. It's kept apart from the trail root so that
+    OU and account changes never share a plan with the audit trail that records them.
+  - Organization-wide toggles have no Terraform drift detection. The root's
+    `check "trusted_access_intact"` block warns at plan time if `cloudtrail`, `iam`, or `sso`
+    trusted access is missing. The RUNBOOK verification steps cover the rest.
+  - The [2A.4 runbook warning](RUNBOOK.md#step-1--cloudtrail-trusted-access-management-one-time)
+    still applies: if a later decision ever brings the organization resource into Terraform,
+    it supersedes this one, and its lists must keep `cloudtrail`, `iam`, and `sso`.
+  - SCP content and attachment remain 2A.7, and account creation 2A.8.
