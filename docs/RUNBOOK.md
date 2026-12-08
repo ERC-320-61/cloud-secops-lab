@@ -471,9 +471,11 @@ It also checks two things:
 
 - **A name mismatch** stops the block. Don't rename the account to fit the code. Change the
   `name` in `main.tf` through a reviewed commit, so the plan shows no rename.
-- **Existing tag keys**, if any, are a warning. The root sets only the four default tags, so
-  the plan would show any other existing tag being removed. Record the keys and stop at
-  step 2 if the plan removes them.
+- **Existing tag keys.** Expect `Enviornment` on both accounts. It's a hand-applied,
+  misspelled key that the root deliberately replaces with `Environment`, keeping the same
+  value (see step 2). Any **other** key is a warning: the root sets only the four default
+  tags and `Environment`, so the plan would show that key being removed. Record it and stop
+  at step 2 if the plan removes it.
 
 **0b. Load the environment.** This block has no subshell, because later blocks need these
 values. Its first line clears variables left over from earlier sessions: a stray `TF_VAR_*`
@@ -548,11 +550,16 @@ Review the plan before applying. Expect:
 - five OUs created: `Security`, `Sandbox`, and `Workloads` under the root, and
   `NonProduction` and `Production` under Workloads
 - `aws_organizations_account.security` and `.lab`, each imported and "updated in-place".
-  The only changes are:
+  The only changes per account are:
   - `parent_id`, from the root ID to `(known after apply)`, which is the new OU
+  - in `tags` and `tags_all`: `- "Enviornment"` removed and `+ "Environment"` added, with
+    the same value (`Security` or `Lab`). This is the deliberate key correction.
   - the four default tags added in `tags_all`
-- no change to `name`. `email` is sensitive: an unchanged email shows no line, and a changed
-  one shows `~ email = (sensitive value)`, which is a stop.
+- no change to `name`
+- `email` is sensitive. After an import, `~ email = (sensitive value)` appears under a
+  warning that the attribute "will be marked as sensitive" and that **"The value is
+  unchanged"**. That's a change of sensitivity only, not of the email, and it's expected.
+  It's a stop **only** if that line appears without "The value is unchanged".
 - no "must be replaced", "forces replacement", or destroy
 - no warning from `check "trusted_access_intact"`
 
@@ -765,6 +772,39 @@ Undo in reverse order. Each step is a separately authorized change with its own 
 **Never let Terraform destroy an `aws_organizations_account`.** To stop managing an account,
 replace its resource with a `removed` block with `lifecycle { destroy = false }` (see the
 [root README](../terraform/organization/structure/README.md#rollback)).
+
+### Troubleshooting — orphaned state lock (412 PreconditionFailed)
+
+**Symptom.** `plan` or `apply` fails with "Error acquiring the state lock" and
+`PreconditionFailed` (StatusCode 412). The Lock Info `Who` is the operator's own user and
+host, and `Created` is the same second the failing command started.
+
+**Cause.** The lock is orphaned, not held by another run. With S3 native locking
+(`use_lockfile`, D-026), Terraform creates the lock file with a conditional write. If the
+first upload succeeds but its response is lost, the CLI retries. The retry fails the
+condition because the file now exists, and Terraform reports the lock it just wrote as held.
+This happened once, on 2026-12-08.
+
+**Fix.**
+1. Confirm no Terraform process is running: `pgrep -a terraform` must print nothing.
+2. Copy the `ID` from the Lock Info and release it under the account's admin profile. For
+   this root that's `cloudguard-admin`:
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  test -z "$(pgrep -a terraform || true)"
+  LOCK_ID=00000000-0000-0000-0000-000000000000   # replace with the ID from the Lock Info
+  terraform -chdir="$R" force-unlock -force "$LOCK_ID"
+)
+```
+
+3. Re-run the failed step. A plan that failed on the lock wrote no plan file, so start again
+   at step 2.
+
+**Don't** force-unlock if `Who` is another user or host, or if `Created` is older than the
+command you just ran. That lock may belong to a live run.
 
 ---
 

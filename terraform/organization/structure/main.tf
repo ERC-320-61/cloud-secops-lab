@@ -92,8 +92,13 @@ resource "aws_organizations_organizational_unit" "production" {
 #
 # role_name and iam_user_access_to_billing can't be read back from the
 # Organizations API, so they're ignored. close_on_deletion stays false.
-# The only intended change on import is parent_id (root -> OU) plus the
-# default tags.
+# The intended changes on import are parent_id (root -> OU), the default tags,
+# and the Environment tag below.
+#
+# Environment tag: before Terraform, both accounts were tagged by hand with the
+# misspelled key "Enviornment" (values "Security" and "Lab"). Declaring the
+# correctly spelled key with the same value deliberately replaces it: the plan
+# removes "Enviornment" and adds "Environment".
 ############################################################
 
 import {
@@ -106,6 +111,7 @@ resource "aws_organizations_account" "security" {
   email             = var.security_account_email
   parent_id         = aws_organizations_organizational_unit.security.id
   close_on_deletion = false
+  tags              = { Environment = "Security" }
 
   lifecycle {
     prevent_destroy = true
@@ -123,6 +129,7 @@ resource "aws_organizations_account" "lab" {
   email             = var.lab_account_email
   parent_id         = aws_organizations_organizational_unit.sandbox.id
   close_on_deletion = false
+  tags              = { Environment = "Lab" }
 
   lifecycle {
     prevent_destroy = true
