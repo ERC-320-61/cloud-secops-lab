@@ -14,12 +14,12 @@
 | Field | Value |
 | --- | --- |
 | Last updated | 2026-12-09 |
-| Latest work | [2A.6 review follow-up](#2a6-review-follow-up-2026-12-09): step 2 gains a 90-day role-usage check (2a2) and a deny-test simulation pre-check (2a3), both before 2d; step 6 gains the root sessions' own actions (6f); 2d gets a standalone re-check. Before it, the [Phase 2A.6 root access code](#phase-2a6-root-access-code-2026-12-09), written, not run: the [RUNBOOK procedure](RUNBOOK.md#phase-2a6--root-access-and-break-glass) (member root credential audit, `OrganizationAccountAccessRole` trust, the Management IAM user's key, the password policy, the break-glass test and procedure, trail evidence), [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) (Proposed), and the reusable trail reader `scripts/trail_events.py`. Before it, the operator closed the [2A.4 and 2A.5 follow-ups](#2a4-and-2a5-follow-ups-recorded-2026-12-09) on 2026-12-09: the trail holds the `EnablePolicyType` event, and `validate-logs` found every digest and log file valid in all three accounts. Before that, the [2A.5 apply](#phase-2a5-organization-structure-applied-2026-12-0708). |
-| Git closeout | `main` is `e2015f1`, which merged PR #12 (`feat/2a6-root-access`: the 2A.6 procedure, D-028, `scripts/trail_events.py`, and the 2A.4/2A.5 follow-up record). Before it, PR #11 (the 2A.5 apply record). This review follow-up is one local commit on `fix/2a6-step2-prechecks`, branched from `e2015f1`. The operator pushes it. |
-| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.5 complete (the 2A.3 gate is met; 2A.4 applied 2026-12-08; 2A.5 applied 2026-12-08). 2A.6 is code-ready, not run (D-028 Proposed). The 2A.4 and 2A.5 trail follow-ups are closed (2026-12-09). 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
-| Accounts | Management stays at the organization root. Security is in the Security OU and Lab in the Sandbox OU (D-023, applied 2026-12-08). The Workloads OU, with NonProduction and Production under it, is empty. The SCP policy type is enabled with only `FullAWSAccess` attached; there are no custom SCPs. Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
+| Latest work | [Phase 2A.6 applied](#phase-2a6-root-access-and-break-glass-applied-2026-12-09) on 2026-12-09 by the operator: Lab and Security have no standing root credentials; [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) is **Accepted** and applied, so `OrganizationAccountAccessRole` in both accounts is trusted only by the Management SSO administrator and the reserved `CloudGuardBreakGlass` role, verified by read-back, allow, deny, regression, and trail evidence; the Management IAM user's inactive access key is deleted and an account password policy is set; break-glass through the Management root user with MFA is tested. The RUNBOOK's 2a2 classifier, 2a3 simulation, and step 6 notes are fixed from what the run found. Before it, the [2A.6 code](#phase-2a6-root-access-code-2026-12-09) and its [review follow-up](#2a6-review-follow-up-2026-12-09) (PRs #12 and #13), and the [2A.4 and 2A.5 follow-ups](#2a4-and-2a5-follow-ups-recorded-2026-12-09). |
+| Git closeout | `main` is `060957d`, which merged PR #13 (`fix/2a6-step2-prechecks`: the 2a2 and 2a3 pre-checks, 6f, and the 2d re-check). Before it, PR #12 (`feat/2a6-root-access`: the 2A.6 procedure, D-028, `scripts/trail_events.py`). The operator ran 2A.6 with the runbook as of `060957d`. This run record is one local commit on `chore/2a6-record`, branched from `060957d`. The operator pushes it. |
+| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.6 complete (the 2A.3 gate is met; 2A.4 applied 2026-12-08; 2A.5 applied 2026-12-08; 2A.6 applied 2026-12-09, D-028 Accepted). 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
+| Accounts | Management stays at the organization root. Security is in the Security OU and Lab in the Sandbox OU (D-023, applied 2026-12-08). The Workloads OU, with NonProduction and Production under it, is empty. The SCP policy type is enabled with only `FullAWSAccess` attached; there are no custom SCPs. `OrganizationAccountAccessRole` in Security and Lab is trusted only by the Management SSO administrator and the reserved `CloudGuardBreakGlass` role (D-028, 2026-12-09). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
-| Next task | [Run 2A.6](#exact-next-logical-task) from the [RUNBOOK](RUNBOOK.md#phase-2a6--root-access-and-break-glass), **each step separately authorized**: audit the member-account root credentials, apply the D-028 `OrganizationAccountAccessRole` trust, delete the Management IAM user's inactive access key, set the password policy, test break-glass through the Management root user, and collect the trail evidence. See [Do NOT work on yet](#do-not-work-on-yet). |
+| Next task | [Phase 1 state migration](#exact-next-logical-task) (2A.3 follow-up): move the four Phase 1 roots to the D-026 S3 backends **one at a time, each separately authorized**, after a fresh encrypted backup; success is `terraform plan` showing no changes. Then 2A.7, the baseline SCP pilot on the Sandbox OU. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
@@ -29,11 +29,186 @@ Preserve the empty Lab runtime state and pre-teardown backup, all persistent sta
 backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
 Verify branch and working-tree state before any later Git integration.
 
+### Phase 2A.6 root access and break-glass applied (2026-12-09)
+
+**How it ran.** The operator ran every step on 2026-12-09 by following
+[RUNBOOK, Phase 2A.6](RUNBOOK.md#phase-2a6--root-access-and-break-glass) as of `main`
+`060957d`, each step separately authorized, with an STS account check before each AWS step.
+Steps 0–5 ran between 03:57Z and about 04:38Z; step 6 read the trail afterwards. All times are
+UTC on 2026-12-09. IDs are masked: Management …6328, Security …1976, Lab …1626. SSO role names
+are written without their suffix.
+
+**Step 0.** `START_2A6` = `03:57:25Z`. The evidence directory, which holds the saved trust
+documents, is outside the repository (mode 700).
+
+**Step 1, member root credential audit.**
+- **1a.** `root-task/IAMAuditRootUserCredentials`, default version `v1`, consists only of
+  denies:
+  - one deny on everything except 7 reads: `ListAccessKeys`, `ListSigningCertificates`,
+    `GetLoginProfile`, `ListMFADevices`, `GetAccountSummary`, `GetUser`,
+    `GetAccessKeyLastUsed`
+  - one deny on those reads for any resource other than `arn:aws:iam::*:root`
+
+  All four reads `root_audit` uses are allowed. The session can't change anything.
+- **1b, Lab …1626**, from `security-admin`: `password=absent access_keys=0
+  signing_certificates=0 mfa_devices=0`, `matches D-024`.
+- **1b, Security …1976**, from `security-admin`: the same. **This settles an open question:
+  the IAM delegated administrator can open a root session on its own account.**
+- **Deviation.** The Management fallback block also ran (`cloudguard-admin` → Security),
+  although the self-target had worked. Same result. It was read-only, and it shows that
+  Management can also open root sessions. That makes 3 `AssumeRoot` sessions in total. The
+  RUNBOOK now says not to run the fallback when the Security block works.
+- **1c** didn't run: there was nothing to remove.
+- **1d.** **Yes** for Lab and **yes** for Security: the operator confirms that each member
+  account's root email address reaches a mailbox the operator controls.
+
+**Step 2, `OrganizationAccountAccessRole` (D-028).**
+- **2a.** Exactly one Management SSO administrator role, at path
+  `/aws-reserved/sso.amazonaws.com/us-east-2/`. It matches the D-028 pattern (the `*` after
+  `sso.amazonaws.com/` covers the Region segment).
+- **2a2, before the change.** 0 events in Lab and in Security since 2026-09-10, in both
+  `us-east-1` and `us-east-2`, by both name forms. The `CloudGuardReadOnly` profiles were
+  allowed `cloudtrail:LookupEvents`.
+- **2a3.**
+  - The block as written printed **one** row: decision `allowed`, with the simulator's
+    placeholder resource name `arn:aws:iam::${Account}:${RelativeId}`. It then printed the
+    wrong verdict, "NOT allowed for both".
+  - A per-role recheck under `cloudguard-readonly-mgmt` gave **`allowed` through
+    `AdministratorAccess`** for both …1626 and …1976.
+  - So the 2e deny test **is** evidence of the trust condition. `SecurityAudit` allows
+    `iam:SimulatePrincipalPolicy`. The RUNBOOK now simulates one role per call.
+- **2b.** Both originals hold one statement trusting `…6328:root`, with no condition.
+  `AdministratorAccess` is attached, with no inline policy. The originals are saved outside
+  the repository.
+- **2c.** The diff adds only `Condition` and `Sid`.
+- **2d.** Lab changed at `04:10:22Z`, Security at `04:10:28Z`. Both read-backs match, and a
+  Lab re-check also matches. **Minor deviation, no effect:** the two were applied back to
+  back, without the suggested allow test in between.
+- **2e.**
+  - **Allow.** `cloudguard-admin` assumed the role in both accounts (session
+    `2a6-oaar-test`) at `04:11:09Z` (…1626) and `04:11:10Z` (…1976).
+  - **Deny.** The Management IAM user (`e…`) used console Switch Role into Lab, then
+    Security, at about 04:19–04:20Z. Both were refused. Because 2a3 showed `allowed`, this
+    is evidence of the D-028 trust condition, not of a missing permission.
+  - **Regression.** `lab-admin` and `security-admin` resolve to
+    `AWSReservedSSO_AdministratorAccess_…`.
+- **2a2, after the change, as a positive control.** Lab and Security each show 2 events:
+  - `UpdateAssumeRolePolicy` by the member account's own SSO administrator, marked
+    `expected`
+  - `AssumeRole` from …6328, marked **`OTHER`**, which triggered a STOP
+
+  A per-event read-only check showed that the `OTHER` caller's role ID **matches the
+  Management SSO administrator**, in `us-east-2`. The cross-account record carries no
+  `sessionIssuer` and no `arn`. That was a classifier gap, fixed in the RUNBOOK, not
+  unexpected use. The control confirms that 2a2's earlier 0 was a real result.
+- **[D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) → Accepted
+  (2026-12-09).**
+
+**Step 3, the Management IAM user's inactive key.**
+- **3a.** One IAM user. Key **…NPT3**: `Inactive`, created 2026-03-17, last used 2026-03-25
+  (`dynamodb`).
+- **3b.** Deleted at `04:29:35Z`.
+- **3c.** 0 access keys.
+
+**Step 4, Management password policy.**
+- **4a.** `NoSuchEntity`: no policy before.
+- **4b.** Set at `04:31:21Z`.
+- **4c.** `MinimumPasswordLength 14`, all four character classes `true`,
+  `PasswordReusePrevention 24`, `AllowUsersToChangePassword true`, `ExpirePasswords false`,
+  `HardExpiry false`, and no `MaxPasswordAge`.
+
+**Step 5, break-glass test.** Management root console sign-in, in a private window. **The MFA
+prompt appeared.** The trail gives the exact sign-in time, `04:35:57Z`. One read-only view, no
+change, signed out by about `04:38:10Z`.
+
+**Step 6, trail evidence** (`security-admin`, `DAY=2026/12/09`).
+
+| Block | Result |
+| --- | --- |
+| 6a, Security's prefix, `us-east-2` | 3 `AssumeRoot` `OK`, task `IAMAuditRootUserCredentials`: `03:58:54Z` target …1626, `03:59:10Z` target …1976, `03:59:29Z` target …1976 (event `67a9fddd`). **The third is the Management fallback session**, which appears under the *target's* prefix too (see the Management variant below). |
+| 6a, Management's prefix, `us-east-2` | 1 `AssumeRoot` `OK`, identity type `AssumedRole`: `03:59:29Z`, `IAMAuditRootUserCredentials`, target …1976 (event `37405371`), from 17 log files in 1 Region folder |
+| 6b, Lab and Security, `us-east-1` | `UpdateAssumeRolePolicy` `OK`, `OrganizationAccountAccessRole`: Lab `04:10:23Z`, Security `04:10:27Z` |
+| 6c, Management, all Region folders | `AssumedRole`, in `us-east-2`: `04:11:09Z` `…1626/OrganizationAccountAccessRole` `OK`, `04:11:10Z` `…1976/OrganizationAccountAccessRole` `OK`. `IAMUser`, in **`us-east-1`**: `04:19:39Z` and `04:19:46Z` `AssumeRole` **`AccessDenied`**, detail `-` (a refused call has no `requestParameters`). |
+| 6d, Management, `us-east-1` | `DeleteAccessKey` `OK` `04:29:36Z`; `UpdateAccountPasswordPolicy` `OK` `04:31:22Z` |
+| 6e, Management, all Region folders | `ConsoleLogin` `OK`, `Root`, `MFAUsed=Yes`, `04:35:57Z`, in the **`us-east-2`** folder |
+| 6f, Lab and Security, all Region folders | All in `us-east-1`, identity type `Root`. Lab: one session, `03:58:55–57Z`. Security: two sessions, `03:59:11–13Z` and `03:59:30–32Z`. Each session shows `GetLoginProfile` **`NoSuchEntityException`** (no password) plus `ListAccessKeys`, `ListMFADevices`, and `ListSigningCertificates` `OK`. |
+
+- **`AssumeRoot` is logged under both prefixes.** The Management variant of 6a found the
+  fallback session under Management's prefix (event `37405371`), and 6a found it under
+  Security's prefix (event `67a9fddd`): two separate records with different event IDs. So
+  Security's 6a count mixes its own caller sessions (2: Lab, and Security itself) with a
+  session Management opened against it (1). The self-targeted Security session showed once.
+  To count a caller's sessions, read the caller's prefix; to see every session opened
+  against an account, read the target's prefix.
+- Lab's prefix wasn't read for `AssumeRoot`. It should hold the target-side record of the
+  Lab session; that's **unverified**.
+- Every change in steps 2–5 is in the trail with the expected time, one record each.
+
+**What the run settled.** From the [code record's](#phase-2a6-root-access-code-2026-12-09)
+unverified list:
+- `IAMAuditRootUserCredentials` allows exactly the reads `root_audit` uses, and nothing that
+  changes state (1a).
+- The delegated administrator can target its own account, and Management can target a member
+  account too (1b).
+- `SecurityAudit` allows `cloudtrail:LookupEvents` and `iam:SimulatePrincipalPolicy`.
+- In the role's account, a cross-account `AssumeRole` record is identity type `AssumedRole`
+  with neither `sessionIssuer` nor `arn`, only `principalId`.
+- A root session's IAM calls are logged with identity type `Root`, in `us-east-1`. The root
+  `ConsoleLogin` lands in `us-east-2`. The console deny test leaves refused `AssumeRole`
+  records in Management, in `us-east-1`.
+- `AssumeRoot` appears under both the caller's and the target's prefix.
+
+Still unverified: the `IAMDeleteRootUserCredentials` actions and `deactivate-mfa-device`
+without a user name (1c, never needed); which `ResourceName` form event history indexes for
+an IAM role; and the target-side `AssumeRoot` record under Lab's prefix.
+
+**RUNBOOK fixes from the run** (this record's commit; checked offline, see below).
+- **2a3** simulates one role per call and prints `…<last4>  <decision>  <matching policy>`;
+  it counts the `allowed` lines. A note explains why: one call with two cross-account role
+  ARNs returned a single row with a placeholder resource name.
+- **2a2's classifier:** for `AssumedRole` without a `sessionIssuer` name (and for
+  `AWSAccount`), it takes the role ID from `principalId`. If that's the Management SSO
+  administrator's role ID, the line is `mgmt-sso-admin (role ID)` and `expected`, for any
+  event name; otherwise it's a masked role ID and `OTHER`. Both 2a2 blocks stay identical
+  apart from their two lines. A note says that after 2d a re-run is a positive control,
+  not a gate.
+- **1a** records the observed policy; the **1b fallback** says it isn't needed when the
+  Security block works.
+- **6a** explains the two prefixes; **6c** says the deny test lands in `us-east-1` with detail
+  `-` and the allow test in `us-east-2`; **6e** records `us-east-2`; **6f** gives the error
+  code as `NoSuchEntityException` and records `us-east-1` and `Root`.
+- The 2A.6 status line says applied 2026-12-09; each re-run still needs authorization.
+
+**Checks for this record.** All 38 runbook bash blocks in 2A.4 4d, 2A.5 6e, and 2A.6, and the
+2A.6 blocks concatenated, pass `bash -n` and shellcheck 0.9.0 at `--severity=warning`. A
+stubbed-`aws` run exercised the changed blocks:
+- 2a2 in Lab and in Security with the observed record form (an `AssumedRole` without
+  `sessionIssuer`, the administrator's role ID) plus the member's own SSO
+  `UpdateAssumeRolePolicy`: both `expected`, the block passes.
+- 2a2 with an `AssumedRole` without `sessionIssuer` and another role ID: `OTHER`, masked
+  `AROA…`, and STOP.
+- 2a3 with one response per call: `allowed` for both; one `implicitDeny`; and an inline policy
+  name containing the user name, which prints masked to its first character. Each case made
+  one call per role.
+
+No unmasked account ID, user name, role ID, or email appeared in the output. The unit tests,
+the account-ID guard, and gitleaks passed.
+
+**Result.**
+- **2A.6 is complete.**
+- Member accounts (Lab, Security) have no standing root credentials.
+- D-028 is applied and verified by read-back, allow, deny, regression, and trail evidence.
+- The Management IAM user has no access key, and a password policy is set.
+- Break-glass through the Management root user, with MFA, is tested.
+- Still open, an operator decision: register a second MFA device for the Management root
+  user ([recommendation](RUNBOOK.md#break-glass-procedure)).
+
 ### Phase 2A.6 root access code (2026-12-09)
 
-**Written, not run.** No AWS CLI, Terraform, or Packer command ran in this task, not even a
-read-only one. Every 2A.6 AWS step is a runbook block for the operator, each separately
-authorized. No Terraform file changed, so the HCSEC-2026-64 freeze isn't touched.
+**Written, not run, at the time.** No AWS CLI, Terraform, or Packer command ran in this task,
+not even a read-only one. Every 2A.6 AWS step is a runbook block for the operator, each
+separately authorized. The operator ran it on 2026-12-09; see
+[Phase 2A.6 applied](#phase-2a6-root-access-and-break-glass-applied-2026-12-09). No Terraform file changed, so the HCSEC-2026-64 freeze isn't touched.
 
 **Decision.** [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture),
 **Proposed**: keep `OrganizationAccountAccessRole` in Security and Lab, and replace its
@@ -98,7 +273,7 @@ at test time.
   without an event. Each behaved as designed.
 - The account-ID guard passed, and gitleaks 8.30.1 found no leaks in the staged change.
 
-**Unverified (only the run can settle these).**
+**Unverified at the time.** The [run](#phase-2a6-root-access-and-break-glass-applied-2026-12-09) settled most of these; its record lists what's still open.
 - The exact actions in `IAMAuditRootUserCredentials` and `IAMDeleteRootUserCredentials`.
   Step 1a prints the first and stops on a missing action.
 - Whether the delegated administrator (Security) may run `assume-root` against its own
@@ -143,7 +318,7 @@ first character), 2a3 with `allowed` and `implicitDeny`, the re-check with a val
 invalid `RECHECK`, and 6f. No unmasked account ID, user name, or email appeared. The unit
 tests, account-ID guard, and gitleaks passed.
 
-**Unverified.** Whether `SecurityAudit` allows `cloudtrail:LookupEvents` and
+**Unverified at the time** (the [run](#phase-2a6-root-access-and-break-glass-applied-2026-12-09) settled all but the `ResourceName` form). Whether `SecurityAudit` allows `cloudtrail:LookupEvents` and
 `iam:SimulatePrincipalPolicy` (fallbacks are written); which `ResourceName` form event
 history indexes for an IAM role (2a2 queries both); how a cross-account `AssumeRole` caller
 appears in the role account's history (2a2 handles `AssumedRole` and `AWSAccount`); and the
@@ -1542,7 +1717,7 @@ to isn't being recreated).
 
 ## Planned capabilities
 
-- **Phase 2A:** Work items in order. 2A.1–2A.5 are complete.
+- **Phase 2A:** Work items in order. 2A.1–2A.6 are complete.
   1. Read-only discovery (2A.1). Complete.
   2. OU design and decisions D-023–D-025 (2A.2). Complete.
   3. IaC safety baseline (2A.3): state backup, backend and recovery, baseline CI, and the
@@ -1551,8 +1726,8 @@ to isn't being recreated).
      retirement is an open follow-up.
   5. Organization structure (2A.5): create the OUs, move Security and Lab, and enable the
      SCP policy type. Complete (2026-12-08, D-027).
-  6. Root access verification and break-glass (2A.6, D-024, D-028). Code-ready (2026-12-09),
-     not run.
+  6. Root access verification and break-glass (2A.6, D-024, D-028). Complete (2026-12-09);
+     D-028 Accepted.
   7. Baseline SCP pilot on the Sandbox OU (2A.7).
   8. Development, QA, and Production provisioning into their target OUs (2A.8).
   9. Identity Center access, RCPs, permissions boundaries, delegated IAM administration,
@@ -1669,7 +1844,7 @@ confirmed that all images and objects survived. Whether to prune older versions 
 
 | Decision needed | Review point |
 | --- | --- |
-| [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) is **Proposed**: keep `OrganizationAccountAccessRole`, trusted only by the Management SSO administrator and the reserved `CloudGuardBreakGlass` role. The member-account root credential state is still unverified. | 2A.6 run: the operator applies RUNBOOK step 2 and sets D-028 to Accepted. Before 2A.8. |
+| Register a second MFA device for the Management root user, stored separately from the first, so that losing one device isn't a lockout ([recommendation](RUNBOOK.md#break-glass-procedure)) | Operator decision, no deadline. If done, record it here (no serials). |
 | Workforce access and recovery, SCP baseline content, RCP scope, IAM boundaries (including for permission sets) and deployment trust | 2A.7 and 2A.9–2A.13 |
 | Keep or delete the stopped `app-logging` trail's 0.6 MB of 2024 logs, then retire its KMS key (about $1/month) and log group | 2A.4 follow-up (D-025, [runbook step 6](RUNBOOK.md#step-6--retire-the-stopped-app-logging-trail-design-only)), separately authorized. The new organization trail is verified, so this is unblocked. The [inventory](#management-workload-inventory-2026-12-07) has the facts. |
 | Authorize each Phase 1 state migration (one root at a time) and the recovery drill | 2A.3 follow-up. The D-026 backends are live in Security, Lab, and Management (2026-12-07). Each migration needs separate authorization. The four Phase 1 roots stay on local state until then. |
@@ -1683,34 +1858,33 @@ confirmed that all images and objects survived. Whether to prune older versions 
 
 ## Exact next logical task
 
-**Run 2A.6 — root access verification and break-glass
-([D-024](DECISIONS.md#d-024--centralized-root-access-and-iam-delegated-administration),
-[D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture)).** The code is
-written ([record](#phase-2a6-root-access-code-2026-12-09)); the operator runs
-[RUNBOOK, Phase 2A.6](RUNBOOK.md#phase-2a6--root-access-and-break-glass), **each step
-separately authorized**:
-1. **Member-account root credentials** (step 1): audit Lab, then Security, with an
-   `IAMAuditRootUserCredentials` session from `security-admin`. Expected: no password, keys,
-   certificates, or MFA devices. Any deletion (1c) is its own authorization.
-2. **`OrganizationAccountAccessRole`** (step 2): first the read-only pre-checks, the 2a2
-   90-day role-usage check (any principal other than the Management SSO administrator stops
-   the step) and the 2a3 deny-test simulation. Then apply the D-028 trust in Lab, then
-   Security, with the allow, deny, and regression tests. Then set D-028 to Accepted.
-3. **Management IAM user** (steps 3–4): delete its inactive access key (not reversible) and
-   set the account password policy.
-4. **Break-glass** (step 5): sign in as the Management root user with MFA, one read-only view.
-5. **Evidence** (step 6, including 6f: the root sessions' own IAM calls in Lab and Security)
-   from the trail's log files, at least 15 minutes after the last change, then the record
-   (step 7).
+**Phase 1 state migration (2A.3 follow-up,
+[D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)).** Move the four Phase 1
+roots from local state to the D-026 S3 backends, **one root at a time, each separately
+authorized**, following the
+[2A.3 design, section 6](designs/2A3-iac-safety-baseline.md#6-state-migration-and-recovery-drill):
+1. First, make a fresh encrypted off-machine backup of every Phase 1 state.
+2. Per root, in this order: `wazuh-runtime-identity` (Lab), `wazuh-artifacts` (Security),
+   `packer-build` (Security, `security` workspace), then `wazuh-project` (Lab, empty state).
+   - Each root's code change comes first, reviewed as a PR: the account guard, `backend.tf`,
+     `required_version`, and `prevent_destroy` (for `wazuh-project` also the empty default
+     security group), from the [design](designs/2A3-iac-safety-baseline.md) and the
+     [checkov triage](designs/checkov-baseline.md). Its plan must show no resource changes.
+   - Then generate `backend.hcl`, run `terraform init -migrate-state`, and keep the local
+     copy until the check below passes.
+3. **Success check:** `terraform plan` for that root shows no changes.
+4. The empty Management `default` state of `packer-build` is archived, not migrated.
 
-Prerequisites: `.env.local` with the three account IDs and `CLOUDGUARD_ORG_ID`; the
-`security-admin`, `lab-admin`, `cloudguard-admin`, and `cloudguard-readonly-mgmt` profiles
-signed in; the Management root mailbox and MFA device to hand for step 5; and, for 1d, the
-operator's knowledge of the member root mailboxes. Every action lands in the organization
-trail.
+**HCSEC-2026-64 freeze.** The migration needs no new Terraform or provider version, so the
+freeze allows it. Run `init` without `-upgrade`, against each root's committed
+`.terraform.lock.hcl` (all four exist). Stop if `init` would install a version that isn't in
+the lock file.
 
-The 2A.5 `EnablePolicyType` follow-up and the 2A.4 4d re-run are closed
-([record](#2a4-and-2a5-follow-ups-recorded-2026-12-09)).
+**After it: 2A.7, the baseline SCP pilot on the Sandbox OU** (Lab), separately authorized. It
+must be complete before 2A.8, whose first step for each new account is the D-028 trust.
+
+2A.6 is complete ([record](#phase-2a6-root-access-and-break-glass-applied-2026-12-09)). The 2A.5 `EnablePolicyType` follow-up and the 2A.4 4d
+re-run are closed ([record](#2a4-and-2a5-follow-ups-recorded-2026-12-09)).
 
 **Boundary reminder (D-027).** The organization resource is not in Terraform. If a later
 decision ever imports `aws_organizations_organization`, its `aws_service_access_principals`
@@ -1720,16 +1894,12 @@ its `enabled_policy_types` must list every enabled type, now including
 break the organization trail, IAM delegated administration (D-024), IAM Identity Center, or
 the SCPs.
 
-Open 2A.4 follow-up, separately authorized; it doesn't block 2A.6:
+Open 2A.4 follow-up, separately authorized; it blocks neither the migration nor 2A.7:
 - Retire the stopped `app-logging` trail
   ([runbook step 6](RUNBOOK.md#step-6--retire-the-stopped-app-logging-trail-design-only)).
 
-2A.3 follow-ups stay open. Each one is separately authorized and none blocks 2A.6:
-- Phase 1 state migration, one root at a time, after a fresh encrypted backup. It brings in
-  the account guards, `backend.tf`, `prevent_destroy`, and the empty default security group
-  from the [design](designs/2A3-iac-safety-baseline.md) and the
-  [checkov triage](designs/checkov-baseline.md).
-- the recovery drill on Lab `wazuh-project`
+The other 2A.3 follow-ups stay open, each separately authorized:
+- the recovery drill on Lab `wazuh-project`, after its migration
 - the Packer tag-condition change and its test build
 - the account settings
 - checkov enforcing mode
@@ -1767,11 +1937,6 @@ until its roadmap item is reached and explicitly authorized:
   type.
 - **Account creation** or closure, including adding new `aws_organizations_account`
   resources to the structure root. Wait for 2A.8.
-- **2A.6 AWS steps** (the next task, code-ready): every `assume-root` session, including
-  the read-only audit; any member root credential deletion; the
-  `OrganizationAccountAccessRole` trust change and its rollback; the Management IAM user's
-  key deletion; the account password policy; and the root sign-in test. Each needs explicit
-  operator authorization, step by step. IAM delegated administration changes wait for 2A.12.
 - **Creating `CloudGuardBreakGlass`** in Management outside a declared break-glass
   ([D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture),
   [procedure](RUNBOOK.md#break-glass-procedure)). The name is reserved; the role must not
@@ -1784,18 +1949,22 @@ until its roadmap item is reached and explicitly authorized:
   services (Phase 2B).
 - Migrating the Chillstepdudes or SprintOps workloads (Phase 5).
 - Terraform `apply` or `destroy`, including the D-026 bootstrap in Development, QA, and
-  Production (2A.8), Phase 1 state migration, the recovery drill, Packer builds, and ECR or
+  Production (2A.8), Phase 1 state migration (the next task; each root needs its own
+  authorization), the recovery drill, Packer builds, and ECR or
   S3 publishing.
 - Any other AWS mutation.
 
 ### Latest documentation milestone
 
 The latest milestone is the
-[2A.6 root access code](#phase-2a6-root-access-code-2026-12-09) (2026-12-09), with D-028
-(Proposed), `scripts/trail_events.py` and its tests, and the
+[2A.6 run record](#phase-2a6-root-access-and-break-glass-applied-2026-12-09) (2026-12-09), with D-028 Accepted and the RUNBOOK fixes from the run.
+It updated `README.md` and `docs/{CURRENT_STATE,ROADMAP,DECISIONS,RUNBOOK}.md`. `AGENTS.md`
+and `ARCHITECTURE.md` needed no change: neither states 2A.6 status. Before it came the
+[2A.6 root access code](#phase-2a6-root-access-code-2026-12-09) (2026-12-09) and its review
+follow-up (PR #13), with D-028 (then Proposed), `scripts/trail_events.py` and its tests, and the
 [2A.4 and 2A.5 follow-up record](#2a4-and-2a5-follow-ups-recorded-2026-12-09). It updated
 `docs/{CURRENT_STATE,ROADMAP,DECISIONS,RUNBOOK}.md` and added the two scripts.
-`README.md`, `AGENTS.md`, and `ARCHITECTURE.md` needed no change: 2A.6 is still the next
+`README.md`, `AGENTS.md`, and `ARCHITECTURE.md` needed no change: 2A.6 was then the next
 task, no fast fact changed, and the architecture doesn't describe the role. Before it came
 the [2A.5 apply record](#phase-2a5-organization-structure-applied-2026-12-0708) (2026-12-08),
 which updated `README.md`, `AGENTS.md`, `docs/{CURRENT_STATE,ROADMAP,DECISIONS,ARCHITECTURE,RUNBOOK}.md`.

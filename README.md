@@ -19,8 +19,11 @@ organization CloudTrail trail has been logging to a Security log bucket since De
 December 8, 2026, Security sits in the Security OU and Lab in the Sandbox OU, Management stays
 at the root, and the SCP policy type is enabled with only `FullAWSAccess` attached
 ([D-023](docs/DECISIONS.md#d-023--organization-ou-structure-and-workload-placement),
-[D-027](docs/DECISIONS.md#d-027--organization-management-boundary)). **2A.6, root access
-verification and break-glass, is next.**
+[D-027](docs/DECISIONS.md#d-027--organization-management-boundary)). **2A.6 is complete:** on
+December 9, 2026 the member-account root credentials were audited (none standing), the
+`OrganizationAccountAccessRole` trust was restricted
+([D-028](docs/DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture)), and break-glass
+through the Management root user with MFA was tested.
 The December 3, 2026 Lab run proved private Wazuh deployment, first boot, Dashboard sign-in
 through SSM, authenticated Manager API connectivity, and runtime-only teardown. All 13
 runtime resources were removed and the persistent resources were reverified.

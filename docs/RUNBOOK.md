@@ -892,14 +892,15 @@ command you just ran. That lock may belong to a live run.
 
 ## Phase 2A.6 — root access and break-glass
 
-**Status:** written, not run. **Each step needs explicit operator authorization**, including
-the read-only ones that open a privileged root session (step 1). Every action lands in the
-D-025 organization trail.
+**Status:** applied 2026-12-09
+([record](CURRENT_STATE.md#phase-2a6-root-access-and-break-glass-applied-2026-12-09)). **Each
+re-run still needs explicit operator authorization**, including the read-only blocks that
+open a privileged root session (step 1). Every action lands in the D-025 organization trail.
 - Decisions: [D-024](DECISIONS.md#d-024--centralized-root-access-and-iam-delegated-administration)
   (centralized root access, Security as IAM delegated administrator, Management root as the
   final break-glass) and
   [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) (the
-  `OrganizationAccountAccessRole` trust, **Proposed** until step 2 is applied).
+  `OrganizationAccountAccessRole` trust, **Accepted** 2026-12-09 after step 2).
 - No Terraform root and no Terraform command. The HCSEC-2026-64 freeze doesn't affect this
   section.
 
@@ -1042,6 +1043,9 @@ task policy.
 AWS-managed task policy's default version and checks that it allows the four IAM reads that
 `root_audit` uses. `sts:GetCallerIdentity` needs no permission. **Stop if any is `MISSING`.**
 A wildcard such as `iam:List*` would also show as missing; judge it by the printed document.
+Observed 2026-12-09: default version `v1`, deny statements only. Everything except seven IAM
+reads is denied, and those reads are denied on any resource other than
+`arn:aws:iam::*:root`. The four reads above are allowed; the session can't change anything.
 
 ```bash
 ( set -euo pipefail
@@ -1078,9 +1082,10 @@ Security (the delegated administrator targeting itself):
 )
 ```
 
-**Fallback, only if `assume-root` refuses the Security-targets-Security session.** It's not
-documented whether the delegated administrator may target its own account. Run the same
-audit from Management, then record which caller worked.
+**Fallback, only if `assume-root` refuses the Security-targets-Security session.** On
+2026-12-09 the delegated administrator opened a root session on its own account, so this
+isn't needed; don't run it when the Security block worked. If it's ever refused, run the
+same audit from Management, then record which caller worked.
 
 ```bash
 ( set -euo pipefail
@@ -1205,24 +1210,33 @@ so event history is the longer record here.
   `ResourceName` = the role name and, separately, = the role ARN (the documentation doesn't
   say which form event history indexes for IAM roles), and removes duplicates.
 - It also reads the Management SSO `AdministratorAccess` role's unique ID under
-  `cloudguard-readonly-mgmt`. In the member account, a cross-account `AssumeRole` caller may
-  appear as `AWSAccount` with only a principal ID, not a role name; the ID recognises it.
+  `cloudguard-readonly-mgmt`. In the member account, a cross-account `AssumeRole` record
+  carries neither `sessionIssuer` nor `arn`, only the caller's `principalId` (observed
+  2026-12-09, as identity type `AssumedRole`; `AWSAccount` is possible too). For both types
+  without a `sessionIssuer` name, the block takes the role ID from `principalId` (the part
+  before `:`) and recognises the administrator by it.
 - One line per event: time, event name, `errorCode` or `OK`, identity type, the masked
   principal, the caller's account (last 4), and `expected` or `OTHER`. The principal is the
-  issuing role's name for `AssumedRole`, the first character of the user name for `IAMUser`,
-  `mgmt-sso-admin (role ID)` or a masked unique ID for `AWSAccount`, the service for
-  `AWSService`, and `-` otherwise. Then a summary of distinct principals with counts.
-- **`expected`** is the Management SSO administrator (any event), or one of the member
+  issuing role's name for `AssumedRole` with a `sessionIssuer`; `mgmt-sso-admin (role ID)` or
+  a masked role ID for `AssumedRole` without one and for `AWSAccount`; the first character of
+  the user name for `IAMUser`; the service for `AWSService`; and `-` otherwise. Then a
+  summary of distinct principals with counts.
+- **`expected`** is the Management SSO administrator, by role name or role ID (any event),
+  or one of the member
   account's own `AWSReservedSSO_*` roles reading or changing the role (not assuming it): for
   example the 2A.1 discovery reads, or 2b if it already ran.
 - **Expect** no events, or only `expected` lines. **Any `OTHER` line is a stop:** the IAM user,
   a workload role, a service, or anything unrecognised used the role. The block then fails.
   Don't run 2d; the operator decides first, and records the decision.
-- **Profile.** `CloudGuardReadOnly` (`SecurityAudit`) is expected to allow
-  `cloudtrail:LookupEvents`. If it's denied, change the `AWS_PROFILE` line to `lab-admin` /
+- **Profile.** `CloudGuardReadOnly` (`SecurityAudit`) allows `cloudtrail:LookupEvents`
+  (verified 2026-12-09). If it's ever denied, change the `AWS_PROFILE` line to `lab-admin` /
   `security-admin` (read-only call) and record which profile worked.
 - **Limit.** Only the two Regions are searched. An `AssumeRole` through another Region's STS
   endpoint wouldn't show; the step 6 trail (from 2026-12-08) covers all Regions.
+- **After 2d it's a positive control, not a gate.** The run itself creates events on the
+  role: each member account's own SSO administrator's `UpdateAssumeRolePolicy` (2d) and the
+  Management SSO administrator's `AssumeRole` (2e allow test), both `expected`. A re-run then
+  shows that the block sees real events. On 2026-12-09 it found exactly these 2 per account.
 
 Lab:
 
@@ -1260,18 +1274,18 @@ for f in sorted(tmp.glob("*.json")):
         kind, acct = str(u.get("type") or "-"), str(u.get("accountId") or "")
         issuer = str(((u.get("sessionContext") or {}).get("sessionIssuer") or {}).get("userName") or "")
         pid = str(u.get("principalId") or "").split(":")[0]
-        if kind == "AssumedRole":
-            who = issuer or "-"
+        if kind == "AssumedRole" and issuer:
+            who = issuer
+        elif kind in ("AssumedRole", "AWSAccount"):
+            who = "mgmt-sso-admin (role ID)" if pid == admin_id else (f"{pid[:4]}…{pid[-4:]}" if pid else "-")
         elif kind == "IAMUser":
             who = str(u.get("userName") or "-")[:1] + "…"
-        elif kind == "AWSAccount":
-            who = "mgmt-sso-admin (role ID)" if pid == admin_id else (f"{pid[:4]}…{pid[-4:]}" if pid else "-")
         elif kind == "AWSService":
             who = str(u.get("invokedBy") or "-")
         else:
             who = "-"
         name = str(e.get("eventName"))
-        mgmt_admin = acct == mgmt and (who.startswith("AWSReservedSSO_AdministratorAccess_") or who == "mgmt-sso-admin (role ID)")
+        mgmt_admin = who == "mgmt-sso-admin (role ID)" or (acct == mgmt and who.startswith("AWSReservedSSO_AdministratorAccess_"))
         own_sso = acct == member and who.startswith("AWSReservedSSO_") and name != "AssumeRole"
         rows.append((str(e.get("eventTime")), name, str(e.get("errorCode") or "OK"), kind, who,
                      f"…{acct[-4:]}" if acct else "-", "expected" if mgmt_admin or own_sso else "OTHER"))
@@ -1324,18 +1338,18 @@ for f in sorted(tmp.glob("*.json")):
         kind, acct = str(u.get("type") or "-"), str(u.get("accountId") or "")
         issuer = str(((u.get("sessionContext") or {}).get("sessionIssuer") or {}).get("userName") or "")
         pid = str(u.get("principalId") or "").split(":")[0]
-        if kind == "AssumedRole":
-            who = issuer or "-"
+        if kind == "AssumedRole" and issuer:
+            who = issuer
+        elif kind in ("AssumedRole", "AWSAccount"):
+            who = "mgmt-sso-admin (role ID)" if pid == admin_id else (f"{pid[:4]}…{pid[-4:]}" if pid else "-")
         elif kind == "IAMUser":
             who = str(u.get("userName") or "-")[:1] + "…"
-        elif kind == "AWSAccount":
-            who = "mgmt-sso-admin (role ID)" if pid == admin_id else (f"{pid[:4]}…{pid[-4:]}" if pid else "-")
         elif kind == "AWSService":
             who = str(u.get("invokedBy") or "-")
         else:
             who = "-"
         name = str(e.get("eventName"))
-        mgmt_admin = acct == mgmt and (who.startswith("AWSReservedSSO_AdministratorAccess_") or who == "mgmt-sso-admin (role ID)")
+        mgmt_admin = who == "mgmt-sso-admin (role ID)" or (acct == mgmt and who.startswith("AWSReservedSSO_AdministratorAccess_"))
         own_sso = acct == member and who.startswith("AWSReservedSSO_") and name != "AssumeRole"
         rows.append((str(e.get("eventTime")), name, str(e.get("errorCode") or "OK"), kind, who,
                      f"…{acct[-4:]}" if acct else "-", "expected" if mgmt_admin or own_sso else "OTHER"))
@@ -1355,16 +1369,21 @@ PY
 **2a3. Deny-test pre-check (read-only, before 2d).** The 2e console deny test proves the trust
 condition only if the Management IAM user's own policies would allow `sts:AssumeRole` on the
 role. This block simulates exactly that for the single Management IAM user (looked up as in
-3a), against both member accounts' `OrganizationAccountAccessRole`, and prints the result
-masked: `…<last4> OrganizationAccountAccessRole <decision>`.
+3a), against each member account's `OrganizationAccountAccessRole`, **one role per call**, and
+prints `…<last4>  <decision>  <matching policy>`, for example `…1626  allowed
+AdministratorAccess`.
+- **One role per call.** On 2026-12-09 a single call with both cross-account role ARNs
+  returned one row, with the simulator's placeholder resource name
+  `arn:aws:iam::${Account}:${RelativeId}`, and the block printed the wrong verdict. Don't
+  simulate them together.
 - **`allowed` for both:** the deny test after 2d is real evidence of the trust condition.
 - **Anything else** (`implicitDeny`, `explicitDeny`): record it. The deny test then can't tell
   the trust condition from a missing permission, so the 2d read-back is the evidence.
 - The simulation evaluates the user's identity policies only, not the role's trust, so it's
   the same before and after 2d.
-- **Profile.** If `iam:SimulatePrincipalPolicy` is denied under `cloudguard-readonly-mgmt`,
-  change the `AWS_PROFILE` line to `cloudguard-admin` (the call is read-only) and record that
-  the admin profile was needed.
+- **Profile.** `SecurityAudit` allows `iam:SimulatePrincipalPolicy` (verified 2026-12-09). If
+  it's ever denied under `cloudguard-readonly-mgmt`, change the `AWS_PROFILE` line to
+  `cloudguard-admin` (the call is read-only) and record that the admin profile was needed.
 
 ```bash
 ( set -euo pipefail
@@ -1373,12 +1392,16 @@ masked: `…<last4> OrganizationAccountAccessRole <decision>`.
   u="$(aws iam list-users --query 'Users[].UserName' --output text)"
   echo "IAM users: $(wc -w <<<"$u") (expect 1)"; [ "$(wc -w <<<"$u")" -eq 1 ]
   arn="$(aws iam get-user --user-name "$u" --query User.Arn --output text)"
-  res="$(aws iam simulate-principal-policy --policy-source-arn "$arn" --action-names sts:AssumeRole \
-           --resource-arns "arn:aws:iam::${CLOUDGUARD_LAB_ACCOUNT_ID}:role/OrganizationAccountAccessRole" \
-                           "arn:aws:iam::${CLOUDGUARD_SECURITY_ACCOUNT_ID}:role/OrganizationAccountAccessRole" \
-           --query 'EvaluationResults[].[EvalResourceName,EvalDecision]' --output text)"
-  sed -E 's#^arn:aws:iam::[0-9]{8}([0-9]{4}):role/([^[:space:]]+)[[:space:]]+([^[:space:]]+)$#…\1 \2 \3#' <<<"$res" | mask
-  if [ "$(awk '$2 == "allowed"' <<<"$res" | wc -l)" -eq 2 ]; then
+  n=0
+  for acct in "$CLOUDGUARD_LAB_ACCOUNT_ID" "$CLOUDGUARD_SECURITY_ACCOUNT_ID"; do
+    res="$(aws iam simulate-principal-policy --policy-source-arn "$arn" --action-names sts:AssumeRole \
+             --resource-arns "arn:aws:iam::${acct}:role/OrganizationAccountAccessRole" \
+             --query 'EvaluationResults[0].[EvalDecision,MatchedStatements[0].SourcePolicyId]' --output text)"
+    read -r decision policy <<<"$res"
+    printf '…%s  %s  %s\n' "${acct: -4}" "$decision" "${policy//"$u"/${u:0:1}…}" | mask
+    if [ "$decision" = allowed ]; then n=$((n + 1)); fi
+  done
+  if [ "$n" -eq 2 ]; then
     echo "user ${u:0:1}…: allowed for both. The 2e deny test is real evidence of the trust condition."
   else
     echo "user ${u:0:1}…: NOT allowed for both. Record it; the 2d read-back is the evidence, not the deny test."
@@ -1762,9 +1785,19 @@ last change.**
   every Region folder for the day and reports the folders where the event was found. The
   folder is evidence too.
 
-**6a. `AssumeRoot`: Security, the caller, `us-east-2`.** Expect one `OK` per step 1 session,
-with the task policy and the masked target in the detail. If the step 1b fallback ran, repeat
-with `"$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"` as the first `trail_pull` argument.
+**6a. `AssumeRoot`: Security's prefix, `us-east-2`.** `AssumeRoot` is logged under **both**
+the caller's prefix and the target's prefix, as two records with different event IDs
+(observed 2026-12-09). A session Security opens on itself shows once.
+- To count the sessions a caller opened, read the caller's prefix. To see every session
+  opened *against* an account, read the target's prefix.
+- Security's prefix therefore holds the sessions Security opened (Lab, and Security itself)
+  **plus** any session another account opened against Security. Expect one `OK` per step 1
+  session, with the task policy and the masked target in the detail.
+- If the 1b fallback ran, repeat with `"$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"` as the first
+  `trail_pull` argument. Management's prefix shows the sessions Management opened.
+- On 2026-12-09 Security's prefix showed 3 lines: 2 opened by Security and 1 opened by
+  Management (the fallback), which Management's prefix also showed. Lab's prefix wasn't
+  read; it should hold the target-side record of the Lab session (unverified).
 
 ```bash
 DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
@@ -1797,8 +1830,10 @@ DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
 **6c. `AssumeRole` by the allow test: Management, the caller, all Region folders.** Expect two
 `OK` lines with identity type `AssumedRole` and detail `…<last4>/OrganizationAccountAccessRole`,
 one per member account, in `us-east-2`. Ignore other roles in the detail column. The block
-also lists `IAMUser` attempts: the console deny test **may** appear as a refused `AssumeRole`
-(for example `AccessDenied`). Record whether it does and in which folder.
+also lists `IAMUser` attempts: the console deny test's refused `AssumeRole` calls appear with
+`AccessDenied` in **`us-east-1`**, because console Switch Role uses the global STS endpoint,
+and with detail `-`, because a refused call carries no `requestParameters` (observed
+2026-12-09, one per account). Record them and their folder.
 
 ```bash
 DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
@@ -1827,8 +1862,8 @@ DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
 ```
 
 **6e. Root `ConsoleLogin`: Management, all Region folders.** Expect one `OK` with identity type
-`Root` and `MFAUsed=Yes`. Record the Region folder. A `Failure` line is a failed sign-in
-attempt; record it too.
+`Root` and `MFAUsed=Yes`. Record the Region folder: on 2026-12-09 it landed in **`us-east-2`**,
+not `us-east-1`. A `Failure` line is a failed sign-in attempt; record it too.
 
 ```bash
 DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
@@ -1846,12 +1881,12 @@ DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
 target account.
 - Expect, per account, one line for each `root_audit` call per 1b session, with identity type
   `Root`: `GetLoginProfile`, `ListAccessKeys`, `ListSigningCertificates`, `ListMFADevices`.
-- `GetLoginProfile` shows `NoSuchEntity`, not `OK`, when there's no password. That's the
-  expected D-024 result, so its `OK` count is 0.
+- `GetLoginProfile` shows `NoSuchEntityException`, not `OK`, when there's no password.
+  That's the expected D-024 result, so its `OK` count is 0.
 - If 1c ran, set `WITH_1C=yes` to add the delete calls, and expect one `OK` line per deletion.
-- Record the Region folder (IAM is global, so `us-east-1` is likely).
-- If nothing matches, re-run without `--identity-type Root` and record the identity type the
-  root sessions were logged with.
+- Record the Region folder. On 2026-12-09 every call was in `us-east-1`, with identity type
+  `Root`. If nothing matches, re-run without `--identity-type Root` and record the identity
+  type the root sessions were logged with.
 
 ```bash
 DAY=2026/01/01   # replace with the UTC day of the step 1 sessions (YYYY/MM/DD)
