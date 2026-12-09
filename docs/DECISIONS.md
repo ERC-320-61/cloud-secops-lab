@@ -902,6 +902,9 @@ repositories and bucket contain the verified B2/B3 artifacts.
     root access.
   - 2A.12 (delegated IAM administration) starts from the existing delegation to Security.
   - Any change to who holds Security `AdministratorAccess` is a reviewed change.
+  - The `OrganizationAccountAccessRole` posture is
+    [D-028](#d-028--organizationaccountaccessrole-trust-posture) (Proposed 2026-12-09): keep
+    the role, restricted to the Management SSO administrator and a reserved break-glass role.
 
 ---
 
@@ -1062,3 +1065,80 @@ repositories and bucket contain the verified B2/B3 artifacts.
   - SCP content and attachment remain 2A.7, and account creation 2A.8.
   - Implemented 2026-12-08; see
     [CURRENT_STATE](CURRENT_STATE.md#phase-2a5-organization-structure-applied-2026-12-0708).
+
+---
+
+## D-028 — `OrganizationAccountAccessRole` trust posture
+
+- **Status:** Proposed (2026-12-09). Phase 2A.6 decision, refining D-024. It becomes Accepted
+  when the operator applies and verifies the trust change
+  ([RUNBOOK, Phase 2A.6 step 2](RUNBOOK.md#step-2--organizationaccountaccessrole-d-028)).
+- **Context:**
+  - Security and Lab each have `OrganizationAccountAccessRole` with `AdministratorAccess`. Its
+    trust allows the whole Management account (`arn:aws:iam::<management>:root`) with no
+    condition. 2A.1 discovery found it; D-024 left its posture to 2A.6.
+  - Today any Management principal whose own policies allow `sts:AssumeRole` reaches
+    `AdministratorAccess` in Security and Lab. That includes the standing Management IAM user
+    and, if their policies ever allow it, the Chillstepdudes and SprintOps workload roles that
+    still live in Management (D-023).
+  - `CreateAccount` always creates this role, with the same unconditioned trust, in every new
+    account. 2A.8 creates three.
+- **Decision:**
+  - **Keep the role** in Security and Lab, with its attached policy unchanged.
+  - **Replace its trust** with one that only two Management principals can use:
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [{
+        "Sid": "ManagementAdminAndBreakGlassOnly",
+        "Effect": "Allow",
+        "Principal": { "AWS": "arn:aws:iam::${MGMT}:root" },
+        "Action": "sts:AssumeRole",
+        "Condition": { "ArnLike": { "aws:PrincipalArn": [
+          "arn:aws:iam::${MGMT}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*",
+          "arn:aws:iam::${MGMT}:role/CloudGuardBreakGlass"
+        ] } }
+      }]
+    }
+    ```
+
+    `${MGMT}` is the Management account ID from `.env.local`; it is never committed.
+  - **The SSO pattern.** The wildcard after `AdministratorAccess_` survives re-provisioning
+    of the permission set, which changes the role's suffix. The `*` before `AWSReservedSSO_`
+    matches the path segment whether or not it carries a Region.
+  - **`CloudGuardBreakGlass` is a reserved name. The role does not exist.** Only during a
+    declared break-glass does the Management root user create it, to reach member accounts
+    when IAM Identity Center is unavailable. The root user can't assume roles or call
+    `sts:AssumeRoot` itself, so it creates the role for a Management IAM principal it names
+    for the incident, and deletes the role afterwards
+    ([procedure](RUNBOOK.md#break-glass-procedure)). Creating that role is a high-signal
+    trail event; an alert on it is Phase 2B work. Creating it outside a declared break-glass
+    is forbidden.
+  - **How the role is managed.** A reviewed CLI change (`iam update-assume-role-policy`) in
+    each account, in the same spirit as D-027. The original trust document is saved outside
+    the repository for rollback. A later account-baseline Terraform root may import the
+    role; that's a possibility, not a plan.
+- **Rationale:**
+  - The condition removes the standing paths from the Management IAM user and the Management
+    workload roles, while keeping a fast administrator path into member accounts that
+    doesn't depend on member-account permission-set assignments.
+  - **Limits, stated honestly.** Any Management administrator is effectively an organization
+    administrator: it can change Identity Center assignments, or create the reserved role
+    itself. The condition doesn't defend against a full Management compromise. It narrows the
+    standing paths and makes misuse noisier. The remaining exposure closes with the
+    Management IAM user's retirement (Phase 5) and later SCP work (2A.7).
+- **Alternatives:**
+  - **(A) Delete the role.** Member access would be Identity Center only, with
+    centralized-root password recovery as the fallback, which depends on each member root
+    mailbox. Rejected for now: it removes the fast path that doesn't depend on member
+    permission-set assignments, and 2A.8 account creation recreates the role anyway.
+  - **(B) Keep it as is.** Rejected: it leaves every Management principal one call away from
+    member-account administration.
+- **Consequences:**
+  - 2A.6 applies the trust in Lab, then Security, with allow, deny, and regression tests and a
+    saved-original rollback.
+  - **2A.8:** applying the D-028 trust is the **first step** after each new account is
+    created, before any other baseline.
+  - The break-glass paths are recorded in the RUNBOOK
+    ([Phase 2A.6 step 5](RUNBOOK.md#break-glass-procedure)).
