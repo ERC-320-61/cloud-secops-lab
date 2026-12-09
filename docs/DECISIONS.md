@@ -903,8 +903,12 @@ repositories and bucket contain the verified B2/B3 artifacts.
   - 2A.12 (delegated IAM administration) starts from the existing delegation to Security.
   - Any change to who holds Security `AdministratorAccess` is a reviewed change.
   - The `OrganizationAccountAccessRole` posture is
-    [D-028](#d-028--organizationaccountaccessrole-trust-posture) (Proposed 2026-12-09): keep
+    [D-028](#d-028--organizationaccountaccessrole-trust-posture) (Accepted 2026-12-09): keep
     the role, restricted to the Management SSO administrator and a reserved break-glass role.
+- **Verified (2026-12-09, 2A.6):** Lab and Security have no standing root credentials; the
+  IAM delegated administrator (Security) can open root sessions on member accounts,
+  including its own; and break-glass through the Management root user with MFA works
+  ([record](CURRENT_STATE.md#phase-2a6-root-access-and-break-glass-applied-2026-12-09)).
 
 ---
 
@@ -1070,9 +1074,10 @@ repositories and bucket contain the verified B2/B3 artifacts.
 
 ## D-028 — `OrganizationAccountAccessRole` trust posture
 
-- **Status:** Proposed (2026-12-09). Phase 2A.6 decision, refining D-024. It becomes Accepted
-  when the operator applies and verifies the trust change
-  ([RUNBOOK, Phase 2A.6 step 2](RUNBOOK.md#step-2--organizationaccountaccessrole-d-028)).
+- **Status:** Accepted (2026-12-09). Phase 2A.6 decision, refining D-024. Applied in Lab and
+  Security and verified in 2A.6 by read-back, allow, deny, regression, and trail evidence
+  ([record](CURRENT_STATE.md#phase-2a6-root-access-and-break-glass-applied-2026-12-09),
+  [RUNBOOK, Phase 2A.6 step 2](RUNBOOK.md#step-2--organizationaccountaccessrole-d-028)).
 - **Context:**
   - Security and Lab each have `OrganizationAccountAccessRole` with `AdministratorAccess`. Its
     trust allows the whole Management account (`arn:aws:iam::<management>:root`) with no
