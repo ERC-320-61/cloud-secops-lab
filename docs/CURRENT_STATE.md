@@ -14,8 +14,8 @@
 | Field | Value |
 | --- | --- |
 | Last updated | 2026-12-09 |
-| Latest work | [Phase 2A.6 root access code](#phase-2a6-root-access-code-2026-12-09), written, not run: the [RUNBOOK procedure](RUNBOOK.md#phase-2a6--root-access-and-break-glass) (member root credential audit, `OrganizationAccountAccessRole` trust, the Management IAM user's key, the password policy, the break-glass test and procedure, trail evidence), [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) (Proposed), and the reusable trail reader `scripts/trail_events.py`. Before it, the operator closed the [2A.4 and 2A.5 follow-ups](#2a4-and-2a5-follow-ups-recorded-2026-12-09) on 2026-12-09: the trail holds the `EnablePolicyType` event, and `validate-logs` found every digest and log file valid in all three accounts. Before that, the [2A.5 apply](#phase-2a5-organization-structure-applied-2026-12-0708). |
-| Git closeout | `main` is `29cac6f`, which merged PR #11 (`chore/2a5-structure-record`: the 2A.5 apply and SCP enablement record). Before it, PR #10 (the `Environment` tag fix) and PR #9 (the 2A.5 root, D-027, and the runbook procedure). This 2A.6 code and the follow-up record are one local commit on `feat/2a6-root-access`, branched from `29cac6f`. The operator pushes it. |
+| Latest work | [2A.6 review follow-up](#2a6-review-follow-up-2026-12-09): step 2 gains a 90-day role-usage check (2a2) and a deny-test simulation pre-check (2a3), both before 2d; step 6 gains the root sessions' own actions (6f); 2d gets a standalone re-check. Before it, the [Phase 2A.6 root access code](#phase-2a6-root-access-code-2026-12-09), written, not run: the [RUNBOOK procedure](RUNBOOK.md#phase-2a6--root-access-and-break-glass) (member root credential audit, `OrganizationAccountAccessRole` trust, the Management IAM user's key, the password policy, the break-glass test and procedure, trail evidence), [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) (Proposed), and the reusable trail reader `scripts/trail_events.py`. Before it, the operator closed the [2A.4 and 2A.5 follow-ups](#2a4-and-2a5-follow-ups-recorded-2026-12-09) on 2026-12-09: the trail holds the `EnablePolicyType` event, and `validate-logs` found every digest and log file valid in all three accounts. Before that, the [2A.5 apply](#phase-2a5-organization-structure-applied-2026-12-0708). |
+| Git closeout | `main` is `e2015f1`, which merged PR #12 (`feat/2a6-root-access`: the 2A.6 procedure, D-028, `scripts/trail_events.py`, and the 2A.4/2A.5 follow-up record). Before it, PR #11 (the 2A.5 apply record). This review follow-up is one local commit on `fix/2a6-step2-prechecks`, branched from `e2015f1`. The operator pushes it. |
 | Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.5 complete (the 2A.3 gate is met; 2A.4 applied 2026-12-08; 2A.5 applied 2026-12-08). 2A.6 is code-ready, not run (D-028 Proposed). The 2A.4 and 2A.5 trail follow-ups are closed (2026-12-09). 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
 | Accounts | Management stays at the organization root. Security is in the Security OU and Lab in the Sandbox OU (D-023, applied 2026-12-08). The Workloads OU, with NonProduction and Production under it, is empty. The SCP policy type is enabled with only `FullAWSAccess` attached; there are no custom SCPs. Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
@@ -110,6 +110,45 @@ at test time.
   needed).
 - The deny test depends on the Management IAM user's own policies. If they don't allow
   `sts:AssumeRole`, the failure doesn't prove the trust condition; the 2d read-back does.
+
+#### 2A.6 review follow-up (2026-12-09)
+
+The architect reviewed PR #12 after it merged: the design and the blocks are sound. Four
+additions, all **before step 2 runs**; steps 1, 3, and 4 are unaffected. Still written, not
+run: no AWS, Terraform, or Packer command ran.
+- **2a2, role usage in the last 90 days** (read-only, per account, before 2d). CloudTrail
+  event history in `us-east-1` and `us-east-2`, by the role's name and ARN, under
+  `cloudguard-readonly-lab` / `-security` (fallback `lab-admin` / `security-admin`). It
+  prints each event with a masked principal and a summary of distinct principals. Expected:
+  no events, or only the Management SSO administrator (also recognised by its role ID when
+  the caller appears as `AWSAccount`) and the member account's own SSO roles reading the
+  role. **Any other principal stops step 2** until the operator decides.
+- **2a3, deny-test pre-check** (read-only, before 2d). `simulate-principal-policy` for the
+  single Management IAM user, `sts:AssumeRole` on both roles, under
+  `cloudguard-readonly-mgmt` (fallback `cloudguard-admin`). `allowed` for both makes the 2e
+  console deny test real evidence of the trust condition; otherwise the 2d read-back is the
+  evidence. 2e's deny text now refers to it.
+- **2d re-check**, a standalone read-only block (`RECHECK=lab|security`). It replaces the
+  note that pointed at lines inside 2d.
+- **6f, the root sessions' own actions** in Lab and Security (all Region folders, identity
+  type `Root`): one `GetLoginProfile`, `ListAccessKeys`, `ListSigningCertificates`, and
+  `ListMFADevices` per audit session, plus the 1c deletes if 1c ran. `GetLoginProfile` shows
+  `NoSuchEntity` when no password exists. Step 7 lists what to record from 2a2, 2a3, and 6f.
+- D-028's consequences now say 2A.6 verifies the 90-day usage before applying the trust.
+
+**Checks.** All 38 bash blocks in 2A.4 4d, 2A.5 6e, and 2A.6 pass `bash -n` and shellcheck
+0.9.0 at `--severity=warning`. A stubbed-`aws` run exercised the five new blocks: 2a2 with
+only expected callers (passes), with an IAM user `AssumeRole` (stops, user masked to its
+first character), 2a3 with `allowed` and `implicitDeny`, the re-check with a valid and an
+invalid `RECHECK`, and 6f. No unmasked account ID, user name, or email appeared. The unit
+tests, account-ID guard, and gitleaks passed.
+
+**Unverified.** Whether `SecurityAudit` allows `cloudtrail:LookupEvents` and
+`iam:SimulatePrincipalPolicy` (fallbacks are written); which `ResourceName` form event
+history indexes for an IAM role (2a2 queries both); how a cross-account `AssumeRole` caller
+appears in the role account's history (2a2 handles `AssumedRole` and `AWSAccount`); and the
+identity type CloudTrail gives a root session's IAM calls (6f says what to do if `Root`
+matches nothing).
 
 ### 2A.4 and 2A.5 follow-ups recorded (2026-12-09)
 
@@ -1653,13 +1692,16 @@ separately authorized**:
 1. **Member-account root credentials** (step 1): audit Lab, then Security, with an
    `IAMAuditRootUserCredentials` session from `security-admin`. Expected: no password, keys,
    certificates, or MFA devices. Any deletion (1c) is its own authorization.
-2. **`OrganizationAccountAccessRole`** (step 2): apply the D-028 trust in Lab, then Security,
-   with the allow, deny, and regression tests. Then set D-028 to Accepted.
+2. **`OrganizationAccountAccessRole`** (step 2): first the read-only pre-checks, the 2a2
+   90-day role-usage check (any principal other than the Management SSO administrator stops
+   the step) and the 2a3 deny-test simulation. Then apply the D-028 trust in Lab, then
+   Security, with the allow, deny, and regression tests. Then set D-028 to Accepted.
 3. **Management IAM user** (steps 3–4): delete its inactive access key (not reversible) and
    set the account password policy.
 4. **Break-glass** (step 5): sign in as the Management root user with MFA, one read-only view.
-5. **Evidence** (step 6) from the trail's log files, at least 15 minutes after the last
-   change, then the record (step 7).
+5. **Evidence** (step 6, including 6f: the root sessions' own IAM calls in Lab and Security)
+   from the trail's log files, at least 15 minutes after the last change, then the record
+   (step 7).
 
 Prerequisites: `.env.local` with the three account IDs and `CLOUDGUARD_ORG_ID`; the
 `security-admin`, `lab-admin`, `cloudguard-admin`, and `cloudguard-readonly-mgmt` profiles
