@@ -87,8 +87,9 @@ state, security service, or workload changes require separate authorization.
 ## Phase 2A.4 — organization trail
 
 **Status:** steps 0–5 applied and verified by the operator on 2026-12-07/08
-([record](CURRENT_STATE.md#phase-2a4-organization-trail-applied-2026-12-0708)). Step 6 is a
-separately authorized follow-up. Any re-run or change still needs explicit operator
+([record](CURRENT_STATE.md#phase-2a4-organization-trail-applied-2026-12-0708)). The 4d re-run
+over all three accounts passed on 2026-12-09. Step 6 is a separately authorized follow-up. Any
+re-run or change still needs explicit operator
 authorization. [D-025](DECISIONS.md#d-025--minimal-organization-cloudtrail-trail-in-phase-2a)
 is the decision. The roots are
 [terraform/org-trail/log-bucket/](../terraform/org-trail/log-bucket/README.md) (Security) and
@@ -339,16 +340,38 @@ done
 **4d. Log file integrity.** Run this after the first hourly digest file. Reading the digest
 and log objects needs `s3:GetObject` in Security, which the read-only profile doesn't have, so
 this uses `security-admin`. Run from Security, `validate-logs` resolves the organization
-trail by its ARN (verified 2026-12-08: "1/1 digest files valid" for the
-initial window). Set `APPLY_TIME` to the UTC time recorded in step 3c. Expect every digest and
-log file to be reported valid. Repeat with `--account-id` for Security and Lab.
+trail by its ARN.
+
+**Recommended form: all three accounts, pinned window, masked output.** Set `APPLY_TIME` to
+the UTC time recorded in step 3c and `END_TIME` to a fixed time in the past, so the result is
+reproducible. Expect, for each account, `N/N digest files valid` and `N/N log files valid`,
+with no invalid or missing files.
+- "Results found to" stops at each account's last hourly digest inside the window. That's
+  normal.
+- On 2026-12-09, the window 2026-12-08T03:39:53Z → 2026-12-09T02:00:00Z gave 23/23 + 24/24
+  (Management), 24/24 + 144/144 (Security), and 23/23 + 2/2 (Lab), digest + log files
+  ([record](CURRENT_STATE.md#2a4-and-2a5-follow-ups-recorded-2026-12-09)).
 
 ```bash
 APPLY_TIME=2026-01-01T00:00:00Z   # replace with the time from step 3c
-aws cloudtrail validate-logs --profile security-admin --region us-east-2 \
-  --trail-arn "$TRAIL_ARN" --account-id "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID" \
-  --start-time "$APPLY_TIME"
+END_TIME=2026-01-01T00:00:00Z     # replace with a fixed end time, for example the last full hour
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  rc=0
+  for acct in "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID" "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$CLOUDGUARD_LAB_ACCOUNT_ID"; do
+    echo "== account …${acct: -4}"
+    if ! aws cloudtrail validate-logs --region us-east-2 --trail-arn "$TRAIL_ARN" --account-id "$acct" \
+           --start-time "$APPLY_TIME" --end-time "$END_TIME" 2>&1 | sed -E 's/[0-9]{8}([0-9]{4})/…\1/g'; then
+      echo "validate-logs reported an error for …${acct: -4}"; rc=1
+    fi
+  done
+  exit "$rc"
+)
 ```
+
+The first run, on 2026-12-08, covered only the initial window for Management ("1/1 digest
+files valid"), before any hourly log digest existed.
 
 Don't widen any read-only permission set to run this step.
 
@@ -418,9 +441,9 @@ Each step needs its own authorization and its own evidence entry in CURRENT_STAT
 ## Phase 2A.5 — organization structure
 
 **Status:** steps 0–6 applied and verified by the operator on 2026-12-07/08
-([record](CURRENT_STATE.md#phase-2a5-organization-structure-applied-2026-12-0708)). One
-follow-up is open: confirm the `EnablePolicyType` event in the trail (6e). Any re-run or
-change still needs explicit operator authorization.
+([record](CURRENT_STATE.md#phase-2a5-organization-structure-applied-2026-12-0708)). The 6e
+re-run on 2026-12-09 confirmed the `EnablePolicyType` event, which closed the last follow-up.
+Any re-run or change still needs explicit operator authorization.
 - Decisions: [D-023](DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)
   (the OU tree) and [D-027](DECISIONS.md#d-027--organization-management-boundary) (what
   Terraform manages).
@@ -772,11 +795,15 @@ not the 90-day event history, so it shows what the durable D-025 evidence contai
   change isn't a failure. Re-run later.
 - **Window.** Set `START_TIME` to the time printed in step 3. The block downloads that UTC
   day's files. If the steps crossed midnight UTC, run it again for the next day.
+- **`START_TIME` is the time recorded from step 3. Never re-run step 3 to obtain it.** If
+  it's lost, use a time shortly before the recorded apply time.
 
 The block downloads the day's Management `us-east-1` log files into a temporary directory,
-lists the matching Organizations events, and deletes the directory when it exits. Each line
-shows the time, event name, `errorCode` or `OK`, the OU name (for `CreateOrganizationalUnit`),
-and the first 8 characters of the event ID. It prints no account, OU, or root IDs.
+lists the matching Organizations events with
+[scripts/trail_events.py](../scripts/trail_events.py), and deletes the directory when it exits.
+Each line shows the time, event name, `errorCode` or `OK`, the caller's identity type, the OU
+name (for `CreateOrganizationalUnit`), and the first 8 characters of the event ID. Account IDs
+are masked to their last 4 digits; no OU or root ID is printed.
 
 ```bash
 START_TIME=2026-01-01T00:00:00Z   # replace with the time from step 3
@@ -787,27 +814,13 @@ START_TIME=2026-01-01T00:00:00Z   # replace with the time from step 3
   tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' EXIT
   aws s3 cp --recursive --quiet --exclude '*' --include '*.json.gz' \
     "s3://cloudguard-org-trail-${CLOUDGUARD_SECURITY_ACCOUNT_ID}/AWSLogs/${CLOUDGUARD_ORG_ID}/${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID}/CloudTrail/us-east-1/${day}/" "$tmp/"
-  python3 - "$tmp" "$START_TIME" <<'PY'
-import gzip, json, pathlib, sys
-root, start = pathlib.Path(sys.argv[1]), sys.argv[2]
-names = ["CreateOrganizationalUnit", "MoveAccount", "TagResource", "UntagResource", "EnablePolicyType"]
-rows = []
-for f in root.rglob("*.json.gz"):
-    with gzip.open(f, "rt") as fh:
-        for e in json.load(fh).get("Records", []):
-            if e.get("eventSource") != "organizations.amazonaws.com" or e.get("eventName") not in names:
-                continue
-            if e.get("eventTime", "") < start:
-                continue
-            ou = (e.get("requestParameters") or {}).get("name") or "-"
-            rows.append((e["eventTime"], e["eventName"], e.get("errorCode") or "OK", ou, e["eventID"][:8]))
-for r in sorted(rows):
-    print("  ".join(r))
-ok = {n: sum(1 for r in rows if r[1] == n and r[2] == "OK") for n in names}
-print("OK counts: " + ", ".join(f"{n}={ok[n]}" for n in names))
-PY
+  python3 scripts/trail_events.py "$tmp" --start "$START_TIME" --source organizations.amazonaws.com \
+    --names CreateOrganizationalUnit,MoveAccount,TagResource,UntagResource,EnablePolicyType
 )
 ```
+
+The script also prints `trail_events: read N log file(s)` on stderr. `0` files means the
+download found nothing for that day, not that no event happened.
 
 Expect these **OK** counts: `CreateOrganizationalUnit=5`, `MoveAccount=2`,
 `TagResource=2`, `UntagResource=2` (the `Environment` tag fix), and `EnablePolicyType=1`.
@@ -816,6 +829,10 @@ Expect these **OK** counts: `CreateOrganizationalUnit=5`, `MoveAccount=2`,
   them. Those refused attempts appear as extra lines with that `errorCode`. They're expected,
   and step 4 confirms no extra OUs exist. On 2026-12-08 there were 3.
 - The trail recording refused attempts as well as successes is the intended D-025 property.
+- Verified 2026-12-09 (`START_TIME` 2026-12-08T05:50:00Z): exactly the expected counts, each
+  refused create followed by an `OK` create of the same OU, and `EnablePolicyType` at
+  06:06:24Z ([record](CURRENT_STATE.md#2a4-and-2a5-follow-ups-recorded-2026-12-09)). That run
+  used the earlier inline form of this block, before the identity-type column was added.
 
 Record the results in [CURRENT_STATE.md](CURRENT_STATE.md): the plan summary, the structure,
 the policy type, the 8 attachments, the access checks, D-024 and D-025, the event counts, and
@@ -870,6 +887,760 @@ This happened once, on 2026-12-08.
 
 **Don't** force-unlock if `Who` is another user or host, or if `Created` is older than the
 command you just ran. That lock may belong to a live run.
+
+---
+
+## Phase 2A.6 — root access and break-glass
+
+**Status:** written, not run. **Each step needs explicit operator authorization**, including
+the read-only ones that open a privileged root session (step 1). Every action lands in the
+D-025 organization trail.
+- Decisions: [D-024](DECISIONS.md#d-024--centralized-root-access-and-iam-delegated-administration)
+  (centralized root access, Security as IAM delegated administrator, Management root as the
+  final break-glass) and
+  [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) (the
+  `OrganizationAccountAccessRole` trust, **Proposed** until step 2 is applied).
+- No Terraform root and no Terraform command. The HCSEC-2026-64 freeze doesn't affect this
+  section.
+
+Order: **0** environment → **1** member root credential audit → **2**
+`OrganizationAccountAccessRole` (D-028) → **3** Management IAM user's inactive key → **4**
+Management password policy → **5** break-glass test → **6** trail evidence → **7** record.
+Steps 1–5 are independent of each other; run them in this order unless the operator decides
+otherwise.
+
+The blocks follow the [2A.4 rules](#phase-2a4--organization-trail): bash from the repository
+root, one block at a time, no top-level `set -e`, each check or change in a `( ... )` subshell
+with `set -euo pipefail`, an STS account check before every AWS change, its own `AWS_PROFILE`,
+and one change per block. Deletions are in blocks of their own. **Run the next block only if
+the previous one ended without an error.** Output masks account IDs to their last 4 digits;
+copy only masked output into CURRENT_STATE.
+
+### Step 0 — Environment
+
+**0a. Clean environment, IDs, evidence directory.** No subshell: later blocks need these
+values. It clears every `TF_VAR_*` and any AWS credential or profile left in the shell, loads
+`.env.local`, and creates the evidence directory **outside the repository**, mode 700. Saved
+trust documents (step 2) go there; they contain account IDs and never go into Git.
+
+`START_2A6` is the earliest time for the step 6 evidence. It's written once to the evidence
+directory and read back in later sessions, so re-running 0a keeps the first value.
+
+```bash
+for v in $(compgen -v TF_VAR_); do unset "$v"; done
+unset AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+set -a; . ./.env.local; set +a
+EVID="$HOME/cloudguard-evidence/2a6"
+mkdir -p "$EVID"; chmod 700 "$HOME/cloudguard-evidence" "$EVID"
+[ -s "$EVID/start-time" ] || date -u +%Y-%m-%dT%H:%M:%SZ > "$EVID/start-time"
+START_2A6="$(cat "$EVID/start-time")"
+echo "mgmt …${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID: -4}  security …${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4}  lab …${CLOUDGUARD_LAB_ACCOUNT_ID: -4}  org …${CLOUDGUARD_ORG_ID: -4}"
+echo "evidence directory: \$HOME/cloudguard-evidence/2a6  START_2A6=$START_2A6"
+```
+
+**0b. Helpers.** Define these in the same shell. They're used inside the later subshells.
+- `mask` masks every 12-digit run to `…` plus its last 4 digits (the
+  [2A.4 step 4d](#step-4--verify) form).
+- `root_session` checks the caller account, opens a 15-minute privileged root session for one
+  target account with one AWS-managed root-task policy, and checks that the new identity is
+  the target's root user. The credentials live only in that subshell's environment and are
+  never printed. `AssumeRoot` rejects the global STS endpoint, so it uses `us-east-2`.
+- `root_audit` reports the root user's console password, access keys, signing certificates,
+  and MFA devices. It prints only counts and, for anything present, the last 4 characters of
+  its ID.
+- `trail_pull` downloads one account's organization-trail log files for one UTC day and one
+  Region folder (or `all` of them) from the Security log bucket.
+- `trail_by_region` runs [scripts/trail_events.py](../scripts/trail_events.py) once per
+  downloaded Region folder and prints only the folders that hold a matching event.
+
+```bash
+mask() { sed -E 's/[0-9]{8}([0-9]{4})/…\1/g'; }
+
+# root_session <caller-profile> <caller-account-id> <target-account-id> <root-task-policy-name>
+root_session() {
+  local creds ak sk st id acct arn
+  [[ "$3" =~ ^[0-9]{12}$ ]] || { echo "root_session: target must be a 12-digit account ID" >&2; return 1; }
+  export AWS_PROFILE="$1" AWS_REGION=us-east-2
+  [ "$(aws sts get-caller-identity --query Account --output text)" = "$2" ] \
+    || { echo "root_session: profile $1 is not account …${2: -4}" >&2; return 1; }
+  creds="$(aws sts assume-root --region us-east-2 --endpoint-url https://sts.us-east-2.amazonaws.com \
+             --target-principal "$3" --task-policy-arn "arn=arn:aws:iam::aws:policy/root-task/$4" \
+             --duration-seconds 900 \
+             --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text 2> >(mask >&2))" \
+    || return 1
+  read -r ak sk st <<<"$creds"; creds=
+  [ -n "$st" ] || { echo "root_session: no credentials returned" >&2; return 1; }
+  unset AWS_PROFILE
+  export AWS_ACCESS_KEY_ID="$ak" AWS_SECRET_ACCESS_KEY="$sk" AWS_SESSION_TOKEN="$st"
+  id="$(aws sts get-caller-identity --query '[Account,Arn]' --output text)" || return 1
+  read -r acct arn <<<"$id"
+  if [ "$acct" != "$3" ] || [[ "$arn" != *":root" ]]; then
+    echo "root_session: unexpected identity $(mask <<<"$arn")" >&2; return 1
+  fi
+  echo "root session: $(mask <<<"$arn")  task $4  (15 minutes)"
+}
+
+# root_audit <target-account-id>   (inside a root_session)
+root_audit() {
+  local out pw keys certs mfa i s
+  if out="$(aws iam get-login-profile 2>&1)"; then pw=PRESENT
+  elif [[ "$out" == *NoSuchEntity* ]]; then pw=absent
+  else echo "get-login-profile failed: $(mask <<<"$out")" >&2; return 1; fi
+  keys="$(aws iam list-access-keys --query 'AccessKeyMetadata[].[AccessKeyId,Status]' --output text)" || return 1
+  certs="$(aws iam list-signing-certificates --query 'Certificates[].[CertificateId,Status]' --output text)" || return 1
+  mfa="$(aws iam list-mfa-devices --query 'MFADevices[].[SerialNumber]' --output text)" || return 1
+  printf 'account …%s root: password=%s access_keys=%s signing_certificates=%s mfa_devices=%s\n' \
+    "${1: -4}" "$pw" "$(grep -c . <<<"$keys" || true)" "$(grep -c . <<<"$certs" || true)" "$(grep -c . <<<"$mfa" || true)"
+  while read -r i s; do if [ -n "$i" ]; then echo "  access key …${i: -4} $s"; fi; done <<<"$keys"
+  while read -r i s; do if [ -n "$i" ]; then echo "  signing certificate …${i: -4} $s"; fi; done <<<"$certs"
+  while read -r i; do if [ -n "$i" ]; then echo "  MFA device …${i: -4}"; fi; done <<<"$mfa"
+  if [ "$pw" = absent ] && [ -z "$keys$certs$mfa" ]; then
+    echo "matches D-024: no standing root credentials"
+  else
+    echo "DIFFERS from D-024: record it; step 1c removes it after separate authorization"
+  fi
+}
+
+# trail_pull <account-id> <region|all> <YYYY/MM/DD> <dir>   (inside a block that set AWS_PROFILE)
+trail_pull() {
+  local acct="$1" regions="$2" day="$3" dir="$4" base r
+  [[ "$acct" =~ ^[0-9]{12}$ ]] || { echo "trail_pull: account must be a 12-digit ID" >&2; return 1; }
+  [[ "$day" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || { echo "trail_pull: day must be YYYY/MM/DD" >&2; return 1; }
+  [ -d "$dir" ] || { echo "trail_pull: $dir is not a directory" >&2; return 1; }
+  base="s3://cloudguard-org-trail-${CLOUDGUARD_SECURITY_ACCOUNT_ID}/AWSLogs/${CLOUDGUARD_ORG_ID}/${acct}/CloudTrail"
+  if [ "$regions" = all ]; then
+    regions="$(aws s3 ls "$base/" 2> >(mask >&2) | awk '$1 == "PRE" { sub(/\/$/, "", $2); print $2 }')" || return 1
+  fi
+  for r in $regions; do
+    [[ "$r" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || { echo "trail_pull: unexpected Region folder $r" >&2; return 1; }
+    aws s3 cp --recursive --quiet --exclude '*' --include '*.json.gz' "$base/$r/$day/" "$dir/$r/" 2> >(mask >&2) \
+      || return 1
+  done
+  echo "trail_pull …${acct: -4} $day: $(find "$dir" -name '*.json.gz' | wc -l) log file(s) from $(wc -w <<<"$regions") Region folder(s)"
+}
+
+# trail_by_region <dir> <trail_events.py options…>
+trail_by_region() {
+  local dir="$1" d out found=0; shift
+  for d in "$dir"/*/; do
+    [ -d "$d" ] || continue
+    out="$(python3 scripts/trail_events.py "$d" "$@" 2>"$dir/.err")" || { cat "$dir/.err" >&2; return 1; }
+    if [ "$(wc -l <<<"$out")" -gt 1 ]; then echo "== Region folder $(basename "$d")"; echo "$out"; found=1; fi
+  done
+  [ "$found" = 1 ] || echo "no matching event in any Region folder"
+}
+```
+
+### Step 1 — Member-account root credential audit
+
+D-024's intended state is **no standing root credentials** in member accounts. `SecurityAudit`
+can't read root credentials (2A.1 gap), so this uses a centralized-root-access privileged
+session from Security, the IAM delegated administrator. The session is read-only by its
+task policy.
+
+**1a. What the audit session may call (read-only, `cloudguard-readonly-mgmt`).** Prints the
+AWS-managed task policy's default version and checks that it allows the four IAM reads that
+`root_audit` uses. `sts:GetCallerIdentity` needs no permission. **Stop if any is `MISSING`.**
+A wildcard such as `iam:List*` would also show as missing; judge it by the printed document.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-readonly-mgmt
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  arn=arn:aws:iam::aws:policy/root-task/IAMAuditRootUserCredentials
+  v="$(aws iam get-policy --policy-arn "$arn" --query Policy.DefaultVersionId --output text)"
+  doc="$(aws iam get-policy-version --policy-arn "$arn" --version-id "$v" --query PolicyVersion.Document --output json)"
+  echo "default version $v:"; printf '%s\n' "$doc"
+  for a in iam:GetLoginProfile iam:ListAccessKeys iam:ListSigningCertificates iam:ListMFADevices; do
+    if grep -q "\"$a\"" <<<"$doc"; then echo "allowed: $a"; else echo "MISSING: $a"; fi
+  done
+)
+```
+
+**1b. Audit, one block per account: Lab first, then Security.** Expect `password=absent
+access_keys=0 signing_certificates=0 mfa_devices=0` and `matches D-024`.
+
+Lab:
+
+```bash
+( set -euo pipefail
+  root_session security-admin "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$CLOUDGUARD_LAB_ACCOUNT_ID" IAMAuditRootUserCredentials
+  root_audit "$CLOUDGUARD_LAB_ACCOUNT_ID"
+)
+```
+
+Security (the delegated administrator targeting itself):
+
+```bash
+( set -euo pipefail
+  root_session security-admin "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$CLOUDGUARD_SECURITY_ACCOUNT_ID" IAMAuditRootUserCredentials
+  root_audit "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+)
+```
+
+**Fallback, only if `assume-root` refuses the Security-targets-Security session.** It's not
+documented whether the delegated administrator may target its own account. Run the same
+audit from Management, then record which caller worked.
+
+```bash
+( set -euo pipefail
+  root_session cloudguard-admin "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID" "$CLOUDGUARD_SECURITY_ACCOUNT_ID" IAMAuditRootUserCredentials
+  root_audit "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+)
+```
+
+**1c. Conditional and separately authorized: remove a root credential.** Run only for what 1b
+reported present, one block per credential, with a session scoped to
+`IAMDeleteRootUserCredentials`. Then repeat 1b for that account.
+- Each block starts with `TARGET`: set it to `"$CLOUDGUARD_LAB_ACCOUNT_ID"` or
+  `"$CLOUDGUARD_SECURITY_ACCOUNT_ID"`. For keys, certificates, and MFA devices, also set
+  `LAST4` to the last 4 characters 1b printed.
+- If 1b needed the Management fallback for Security, replace the first two `root_session`
+  arguments with `cloudguard-admin "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"`.
+- **Not reversible.** A deleted key or certificate can't be restored, and a removed password
+  can only be recreated through password recovery (step 1d).
+- Whether the task policy allows each delete below is unverified. Read it first, the same
+  way as 1a, with `root-task/IAMDeleteRootUserCredentials`.
+
+Console password:
+
+```bash
+TARGET=REPLACE   # "$CLOUDGUARD_LAB_ACCOUNT_ID" or "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+( set -euo pipefail
+  [ "$TARGET" = "$CLOUDGUARD_LAB_ACCOUNT_ID" ] || [ "$TARGET" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID" ]
+  root_session security-admin "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$TARGET" IAMDeleteRootUserCredentials
+  aws iam delete-login-profile
+  echo "deleted root password …${TARGET: -4} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+)
+```
+
+One access key:
+
+```bash
+TARGET=REPLACE   # "$CLOUDGUARD_LAB_ACCOUNT_ID" or "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+LAST4=XXXX       # the last 4 characters printed by 1b
+( set -euo pipefail
+  [ "$TARGET" = "$CLOUDGUARD_LAB_ACCOUNT_ID" ] || [ "$TARGET" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID" ]
+  [[ "$LAST4" =~ ^[A-Za-z0-9]{4}$ ]]
+  root_session security-admin "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$TARGET" IAMDeleteRootUserCredentials
+  id="$(aws iam list-access-keys --query 'AccessKeyMetadata[].AccessKeyId' --output text | tr '\t' '\n' | grep -E "${LAST4}\$" || true)"
+  [ "$(grep -c . <<<"$id" || true)" -eq 1 ] || { echo "need exactly one access key ending in $LAST4" >&2; exit 1; }
+  aws iam delete-access-key --access-key-id "$id"
+  echo "deleted root access key …$LAST4 in …${TARGET: -4} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+)
+```
+
+One signing certificate:
+
+```bash
+TARGET=REPLACE   # "$CLOUDGUARD_LAB_ACCOUNT_ID" or "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+LAST4=XXXX       # the last 4 characters printed by 1b
+( set -euo pipefail
+  [ "$TARGET" = "$CLOUDGUARD_LAB_ACCOUNT_ID" ] || [ "$TARGET" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID" ]
+  [[ "$LAST4" =~ ^[A-Za-z0-9]{4}$ ]]
+  root_session security-admin "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$TARGET" IAMDeleteRootUserCredentials
+  id="$(aws iam list-signing-certificates --query 'Certificates[].CertificateId' --output text | tr '\t' '\n' | grep -E "${LAST4}\$" || true)"
+  [ "$(grep -c . <<<"$id" || true)" -eq 1 ] || { echo "need exactly one certificate ending in $LAST4" >&2; exit 1; }
+  aws iam delete-signing-certificate --certificate-id "$id"
+  echo "deleted root signing certificate …$LAST4 in …${TARGET: -4} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+)
+```
+
+One MFA device (deactivation):
+
+```bash
+TARGET=REPLACE   # "$CLOUDGUARD_LAB_ACCOUNT_ID" or "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+LAST4=XXXX       # the last 4 characters printed by 1b
+( set -euo pipefail
+  [ "$TARGET" = "$CLOUDGUARD_LAB_ACCOUNT_ID" ] || [ "$TARGET" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID" ]
+  [[ "$LAST4" =~ ^[A-Za-z0-9]{4}$ ]]
+  root_session security-admin "$CLOUDGUARD_SECURITY_ACCOUNT_ID" "$TARGET" IAMDeleteRootUserCredentials
+  sn="$(aws iam list-mfa-devices --query 'MFADevices[].SerialNumber' --output text | tr '\t' '\n' | grep -E "${LAST4}\$" || true)"
+  [ "$(grep -c . <<<"$sn" || true)" -eq 1 ] || { echo "need exactly one MFA device ending in $LAST4" >&2; exit 1; }
+  aws iam deactivate-mfa-device --serial-number "$sn"
+  echo "deactivated root MFA device …$LAST4 in …${TARGET: -4} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+)
+```
+
+**1d. Operator note (no command).** Confirm that each member account's root email address
+reaches a mailbox the operator controls. Recovering a member root password, after an
+`IAMCreateRootUserPassword` session, depends on it. Record **yes or no** per account, never
+the address.
+
+### Step 2 — `OrganizationAccountAccessRole` (D-028)
+
+[D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) replaces the role's
+unconditioned trust of the whole Management account with a trust that only the Management
+SSO `AdministratorAccess` role and the reserved `CloudGuardBreakGlass` role can use. The role
+and its attached policy stay as they are.
+
+**2a. The Management SSO administrator role matches the pattern (read-only,
+`cloudguard-readonly-mgmt`).** Expect exactly one role, printed masked. **Stop if the block
+fails:** the D-028 pattern would lock the administrators out of the role.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-readonly-mgmt
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  arns="$(aws iam list-roles --path-prefix /aws-reserved/ \
+            --query "Roles[?starts_with(RoleName, 'AWSReservedSSO_AdministratorAccess_')].Arn" --output text)"
+  tr '\t' '\n' <<<"$arns" | mask
+  [ "$(wc -w <<<"$arns")" -eq 1 ]
+  [[ "$arns" == "arn:aws:iam::${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID}:role/aws-reserved/sso.amazonaws.com/"*"AWSReservedSSO_AdministratorAccess_"* ]]
+  echo "matches the D-028 pattern"
+)
+```
+
+**2b. Save the current trust (read-only, one block per account).** The original is saved once,
+to `$EVID/oaar-trust-<last4>-original.json`, and never overwritten, so a re-run after step 2d
+can't replace the rollback copy. Expect a single statement allowing
+`arn:aws:iam::…<mgmt>:root` with no condition, and `AdministratorAccess` attached.
+
+Lab:
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=lab-admin
+  acct="$CLOUDGUARD_LAB_ACCOUNT_ID"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$acct"
+  f="$EVID/oaar-trust-${acct: -4}-original.json"
+  if [ -e "$f" ]; then echo "kept the existing saved original"
+  else
+    aws iam get-role --role-name OrganizationAccountAccessRole \
+      --query Role.AssumeRolePolicyDocument --output json > "$f.tmp"
+    mv "$f.tmp" "$f"; chmod 600 "$f"
+  fi
+  mask < "$f"
+  echo "attached: $(aws iam list-attached-role-policies --role-name OrganizationAccountAccessRole --query 'AttachedPolicies[].PolicyName' --output text)"
+  echo "inline:   $(aws iam list-role-policies --role-name OrganizationAccountAccessRole --query PolicyNames --output text)"
+)
+```
+
+Security:
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  acct="$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$acct"
+  f="$EVID/oaar-trust-${acct: -4}-original.json"
+  if [ -e "$f" ]; then echo "kept the existing saved original"
+  else
+    aws iam get-role --role-name OrganizationAccountAccessRole \
+      --query Role.AssumeRolePolicyDocument --output json > "$f.tmp"
+    mv "$f.tmp" "$f"; chmod 600 "$f"
+  fi
+  mask < "$f"
+  echo "attached: $(aws iam list-attached-role-policies --role-name OrganizationAccountAccessRole --query 'AttachedPolicies[].PolicyName' --output text)"
+  echo "inline:   $(aws iam list-role-policies --role-name OrganizationAccountAccessRole --query PolicyNames --output text)"
+)
+```
+
+**2c. Render the D-028 trust (local, no AWS call).** Writes `$EVID/oaar-trust-new.json`,
+validates it as JSON, and shows a masked diff against each saved original. Expect the diff to
+add the `Sid` and the `Condition` block and nothing else.
+
+```bash
+( set -euo pipefail
+  MGMT="$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"; [[ "$MGMT" =~ ^[0-9]{12}$ ]]
+  umask 077
+  cat > "$EVID/oaar-trust-new.json" <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "ManagementAdminAndBreakGlassOnly",
+    "Effect": "Allow",
+    "Principal": { "AWS": "arn:aws:iam::${MGMT}:root" },
+    "Action": "sts:AssumeRole",
+    "Condition": { "ArnLike": { "aws:PrincipalArn": [
+      "arn:aws:iam::${MGMT}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*",
+      "arn:aws:iam::${MGMT}:role/CloudGuardBreakGlass"
+    ] } }
+  }]
+}
+EOF
+  python3 -m json.tool "$EVID/oaar-trust-new.json" > /dev/null
+  for f in "$EVID"/oaar-trust-*-original.json; do
+    echo "== ${f##*/} -> oaar-trust-new.json"
+    diff <(python3 -m json.tool --sort-keys "$f" | mask) \
+         <(python3 -m json.tool --sort-keys "$EVID/oaar-trust-new.json" | mask) || true
+  done
+)
+```
+
+**2d. Apply, one block per account: Lab first, then Security.** Each block checks the account,
+requires the saved original, applies the rendered trust, prints the change time, and reads the
+trust back. It fails if the read-back differs from the rendered file. IAM is eventually
+consistent: if the read-back still shows the original, wait a few seconds and re-read it
+(the last two lines of the block) before treating it as a failure.
+
+Lab:
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=lab-admin
+  acct="$CLOUDGUARD_LAB_ACCOUNT_ID"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$acct"
+  test -s "$EVID/oaar-trust-${acct: -4}-original.json"
+  aws iam update-assume-role-policy --role-name OrganizationAccountAccessRole \
+    --policy-document "file://$EVID/oaar-trust-new.json"
+  echo "changed at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  aws iam get-role --role-name OrganizationAccountAccessRole --query Role.AssumeRolePolicyDocument --output json \
+    | python3 -m json.tool --sort-keys > "$EVID/oaar-trust-${acct: -4}-applied.json"
+  if diff <(python3 -m json.tool --sort-keys "$EVID/oaar-trust-new.json" | mask) <(mask < "$EVID/oaar-trust-${acct: -4}-applied.json"); then
+    echo "read-back matches the D-028 trust"
+  else echo "read-back DIFFERS from the rendered trust (diff above)"; exit 1; fi
+)
+```
+
+Security:
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  acct="$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$acct"
+  test -s "$EVID/oaar-trust-${acct: -4}-original.json"
+  aws iam update-assume-role-policy --role-name OrganizationAccountAccessRole \
+    --policy-document "file://$EVID/oaar-trust-new.json"
+  echo "changed at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  aws iam get-role --role-name OrganizationAccountAccessRole --query Role.AssumeRolePolicyDocument --output json \
+    | python3 -m json.tool --sort-keys > "$EVID/oaar-trust-${acct: -4}-applied.json"
+  if diff <(python3 -m json.tool --sort-keys "$EVID/oaar-trust-new.json" | mask) <(mask < "$EVID/oaar-trust-${acct: -4}-applied.json"); then
+    echo "read-back matches the D-028 trust"
+  else echo "read-back DIFFERS from the rendered trust (diff above)"; exit 1; fi
+)
+```
+
+**2e. Tests.**
+
+*Allow.* The Management SSO administrator can still assume the role in both accounts. Expect
+`…<last4> OrganizationAccountAccessRole 2a6-oaar-test` for Lab and Security. The temporary
+credentials stay in the subshell.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  for acct in "$CLOUDGUARD_LAB_ACCOUNT_ID" "$CLOUDGUARD_SECURITY_ACCOUNT_ID"; do
+    creds="$(aws sts assume-role --region us-east-2 --role-arn "arn:aws:iam::${acct}:role/OrganizationAccountAccessRole" \
+               --role-session-name 2a6-oaar-test --duration-seconds 900 \
+               --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text 2> >(mask >&2))"
+    read -r ak sk st <<<"$creds"; creds=
+    arn="$(env -u AWS_PROFILE AWS_ACCESS_KEY_ID="$ak" AWS_SECRET_ACCESS_KEY="$sk" AWS_SESSION_TOKEN="$st" \
+             aws sts get-caller-identity --region us-east-2 --query Arn --output text)"
+    [[ "$arn" == "arn:aws:sts::${acct}:assumed-role/OrganizationAccountAccessRole/2a6-oaar-test" ]]
+    sed -E 's#^arn:aws:sts::[0-9]{8}([0-9]{4}):assumed-role/([^/]+)/(.*)$#…\1 \2 \3#' <<<"$arn"
+  done
+)
+```
+
+*Deny (manual, console).* Sign in to the console as the Management IAM user and use **Switch
+Role** to `OrganizationAccountAccessRole` in Lab, then in Security. **Expect both to fail.**
+Record only the outcome and the UTC time.
+- The test shows the trust condition working only if the user's own policies would allow
+  `sts:AssumeRole` on that role. If they don't, the failure doesn't distinguish the two causes.
+  Record "denied" either way. The 2d read-back is the direct evidence of the trust.
+- Sign out afterwards.
+
+*Regression.* The member-account administrators are unaffected. Expect
+`AWSReservedSSO_AdministratorAccess_…` in Lab and Security.
+
+```bash
+for p in lab-admin security-admin; do
+  printf '%-15s %s\n' "$p" "$(aws sts get-caller-identity --profile "$p" --query Arn --output text 2>&1 \
+    | sed -E 's#^arn:aws:sts::[0-9]{8}([0-9]{4}):assumed-role/([^/]+)/.*$#…\1 \2#')"
+done
+```
+
+**2f. Rollback (separately authorized).** Restore the saved original, one block per account.
+Shown for Lab; for Security use `security-admin` and `$CLOUDGUARD_SECURITY_ACCOUNT_ID`.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=lab-admin
+  acct="$CLOUDGUARD_LAB_ACCOUNT_ID"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$acct"
+  test -s "$EVID/oaar-trust-${acct: -4}-original.json"
+  aws iam update-assume-role-policy --role-name OrganizationAccountAccessRole \
+    --policy-document "file://$EVID/oaar-trust-${acct: -4}-original.json"
+  echo "restored at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+)
+```
+
+### Step 3 — Management IAM user's inactive access key
+
+D-024 keeps the Management IAM user until the Phase 5 workload migrations and deletes its
+inactive access key now.
+
+**3a. Inventory (read-only, `cloudguard-readonly-mgmt`).** The block fails unless there's
+exactly one IAM user with exactly one key, and that key is `Inactive`. It prints the user
+name masked to its first character, and for the key only its last 4 characters, status,
+creation date, and last use. **Write down the last 4 characters** for 3b.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-readonly-mgmt
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  u="$(aws iam list-users --query 'Users[].UserName' --output text)"
+  echo "IAM users: $(wc -w <<<"$u") (expect 1)"; [ "$(wc -w <<<"$u")" -eq 1 ]
+  keys="$(aws iam list-access-keys --user-name "$u" --query 'AccessKeyMetadata[].[AccessKeyId,Status,CreateDate]' --output text)"
+  while read -r id st created; do
+    [ -n "$id" ] || continue
+    read -r used svc < <(aws iam get-access-key-last-used --access-key-id "$id" \
+                           --query 'AccessKeyLastUsed.[LastUsedDate,ServiceName]' --output text </dev/null)
+    echo "user ${u:0:1}…  key …${id: -4}  status=$st  created=$created  last_used=$used  service=$svc"
+  done <<<"$keys"
+  n="$(grep -c . <<<"$keys" || true)"
+  echo "keys: $n (expect 1, Inactive)"; [ "$n" -eq 1 ]; [ "$(cut -f2 <<<"$keys")" = Inactive ]
+)
+```
+
+**3b. Delete the key (`cloudguard-admin`). Not reversible:** a deleted access key can't be
+restored, only replaced by a new key. Set `KEY_LAST4` to the value the operator confirmed in
+3a. The block re-reads the key and deletes it only if it's still the one `Inactive` key with
+those last 4 characters.
+
+```bash
+KEY_LAST4=XXXX   # replace with the last 4 characters confirmed in 3a
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  [[ "$KEY_LAST4" =~ ^[A-Z0-9]{4}$ ]]
+  u="$(aws iam list-users --query 'Users[].UserName' --output text)"; [ "$(wc -w <<<"$u")" -eq 1 ]
+  keys="$(aws iam list-access-keys --user-name "$u" --query 'AccessKeyMetadata[].[AccessKeyId,Status]' --output text)"
+  [ "$(grep -c . <<<"$keys" || true)" -eq 1 ]
+  read -r id st <<<"$keys"
+  [ "$st" = Inactive ]
+  [ "${id: -4}" = "$KEY_LAST4" ]
+  aws iam delete-access-key --user-name "$u" --access-key-id "$id"
+  echo "deleted key …$KEY_LAST4 at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+)
+```
+
+**3c. Verify (read-only).** Expect `0`.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-readonly-mgmt
+  u="$(aws iam list-users --query 'Users[].UserName' --output text)"; [ "$(wc -w <<<"$u")" -eq 1 ]
+  echo "access keys: $(aws iam list-access-keys --user-name "$u" --query 'length(AccessKeyMetadata)' --output text)"
+)
+```
+
+### Step 4 — Management account password policy
+
+The policy applies to IAM users in Management only: today, the one IAM user. Root and IAM
+Identity Center passwords aren't affected.
+
+**4a. Current policy (read-only).** Expect `NoSuchEntity`: no policy is set.
+
+```bash
+aws iam get-account-password-policy --profile cloudguard-readonly-mgmt --output json 2>&1 | mask
+```
+
+**4b. Set the policy (`cloudguard-admin`).**
+- Minimum length 14; uppercase, lowercase, numbers, and symbols required; the last 24
+  passwords can't be reused; users may change their own password.
+- **No maximum age and no hard expiry.** Omitting `--max-password-age` means passwords never
+  expire.
+- Rationale: CIS length and reuse settings, and no forced periodic rotation, per NIST
+  SP 800-63B. A Security Hub password-policy control may flag the missing maximum age in
+  Phase 2B; that's an accepted deviation, to record there.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  aws iam update-account-password-policy --minimum-password-length 14 \
+    --require-uppercase-characters --require-lowercase-characters --require-numbers --require-symbols \
+    --password-reuse-prevention 24 --allow-users-to-change-password --no-hard-expiry
+  echo "set at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+)
+```
+
+**4c. Verify (read-only).** Expect length 14, all four character classes `True`, reuse 24,
+`AllowUsersToChangePassword True`, `ExpirePasswords False`, `HardExpiry False`, and no
+`MaxPasswordAge`. The IAM user's existing password isn't forced to change; the policy applies
+at its next change.
+
+```bash
+aws iam get-account-password-policy --profile cloudguard-readonly-mgmt --output json | mask
+```
+
+**4d. Rollback (separately authorized).**
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=cloudguard-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"
+  aws iam delete-account-password-policy
+)
+```
+
+### Step 5 — Break-glass test through the Management root user (manual, console)
+
+**Before.** The operator confirms access to the Management root email inbox and to the root
+MFA device, then notes the UTC time.
+
+**Test.**
+1. Open a private browser window and choose the root user sign-in.
+2. Expect an MFA prompt after the password. **If there's no MFA prompt, stop and record it:**
+   D-024 assumes root MFA is on.
+3. Make one read-only view only, for example the IAM dashboard. **Change nothing.**
+4. Sign out, close the window, and note the UTC time.
+
+**After.** Run the step 6 `ConsoleLogin` evidence. Expect one `ConsoleLogin` with identity
+type `Root`, `MFAUsed=Yes`, and `OK`. Record the Region folder it landed in.
+
+#### Break-glass procedure
+
+Use the least powerful path that solves the problem. Each path is a declared break-glass: the
+operator states the reason and the start time before starting.
+
+| Scenario | Path |
+| --- | --- |
+| Identity Center down or misconfigured | Management root → repair Identity Center |
+| Member-account access lost while Identity Center works | Management SSO admin → `OrganizationAccountAccessRole` |
+| Identity Center unavailable and member access needed | Management root creates `CloudGuardBreakGlass` → assume `OrganizationAccountAccessRole` → delete the role afterwards |
+| Member root needed (rare) | `security-admin` → `assume-root IAMCreateRootUserPassword` → password recovery via the member root mailbox → delete the credentials again afterwards |
+| Management lockout | Management root |
+
+**The `CloudGuardBreakGlass` path in detail.** The root user can't assume roles, so it creates
+the role for another Management principal to use:
+- **Trust:** one named Management IAM principal, with `aws:MultiFactorAuthPresent` required.
+  Today that's the Management IAM user. After its Phase 5 retirement, it's a temporary IAM
+  user the root user creates for the incident.
+- **Permissions:** only `sts:AssumeRole` on `arn:aws:iam::*:role/OrganizationAccountAccessRole`.
+- That principal assumes `CloudGuardBreakGlass`, then the member account's
+  `OrganizationAccountAccessRole`, whose D-028 trust allows exactly this role name.
+- Afterwards the root user deletes the role, and any temporary user and its credentials.
+
+The role exists only during a declared break-glass. **Creating it at any other time is
+forbidden.** Its `CreateRole` event in the trail is a high-signal event; an alert on it is
+Phase 2B work.
+
+**After any real use:**
+- Record it in [CURRENT_STATE.md](CURRENT_STATE.md): reason, path, times, and what changed.
+- Review the trail for the whole window with step 6.
+- Rotate whatever was exposed: the root password, a member root password created for the
+  incident, temporary users and their credentials.
+
+**Recommendation (an operator decision, not part of this task).** Register a second MFA
+device for the Management root user and store it separately from the first, so that losing
+one device isn't a lockout.
+
+### Step 6 — Trail evidence
+
+The trail's own log files are the durable evidence. Run these under `security-admin`, because
+reading log objects needs `s3:GetObject` (2A.4 step 5a). **Wait at least 15 minutes after the
+last change.**
+- `START_2A6` comes from step 0.
+- Each block starts with `DAY`: set it to the UTC day of that change (`YYYY/MM/DD`). If the
+  changes span several days, repeat the block for each day.
+- Each block downloads into a temporary directory and deletes it on exit.
+- Global services log in `us-east-1`. Where the Region isn't certain, the block downloads
+  every Region folder for the day and reports the folders where the event was found. The
+  folder is evidence too.
+
+**6a. `AssumeRoot`: Security, the caller, `us-east-2`.** Expect one `OK` per step 1 session,
+with the task policy and the masked target in the detail. If the step 1b fallback ran, repeat
+with `"$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID"` as the first `trail_pull` argument.
+
+```bash
+DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' EXIT
+  trail_pull "$CLOUDGUARD_SECURITY_ACCOUNT_ID" us-east-2 "$DAY" "$tmp"
+  python3 scripts/trail_events.py "$tmp" --start "$START_2A6" --source sts.amazonaws.com --names AssumeRoot
+)
+```
+
+**6b. `UpdateAssumeRolePolicy`: Lab and Security, `us-east-1`.** Expect one `OK` with detail
+`OrganizationAccountAccessRole` per account (two if 2f rolled back).
+
+```bash
+DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' EXIT
+  for acct in "$CLOUDGUARD_LAB_ACCOUNT_ID" "$CLOUDGUARD_SECURITY_ACCOUNT_ID"; do
+    mkdir "$tmp/${acct: -4}"; echo "== account …${acct: -4}"
+    trail_pull "$acct" us-east-1 "$DAY" "$tmp/${acct: -4}"
+    python3 scripts/trail_events.py "$tmp/${acct: -4}" --start "$START_2A6" --source iam.amazonaws.com --names UpdateAssumeRolePolicy
+  done
+)
+```
+
+**6c. `AssumeRole` by the allow test: Management, the caller, all Region folders.** Expect two
+`OK` lines with identity type `AssumedRole` and detail `…<last4>/OrganizationAccountAccessRole`,
+one per member account, in `us-east-2`. Ignore other roles in the detail column. The block
+also lists `IAMUser` attempts: the console deny test **may** appear as a refused `AssumeRole`
+(for example `AccessDenied`). Record whether it does and in which folder.
+
+```bash
+DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' EXIT
+  trail_pull "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID" all "$DAY" "$tmp"
+  for t in AssumedRole IAMUser; do echo "== identity type $t"
+    trail_by_region "$tmp" --start "$START_2A6" --source sts.amazonaws.com --names AssumeRole --identity-type "$t"; done
+)
+```
+
+**6d. `DeleteAccessKey` and `UpdateAccountPasswordPolicy`: Management, `us-east-1`.** Expect
+one `OK` each.
+
+```bash
+DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' EXIT
+  trail_pull "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID" us-east-1 "$DAY" "$tmp"
+  python3 scripts/trail_events.py "$tmp" --start "$START_2A6" --source iam.amazonaws.com --names DeleteAccessKey,UpdateAccountPasswordPolicy
+)
+```
+
+**6e. Root `ConsoleLogin`: Management, all Region folders.** Expect one `OK` with identity type
+`Root` and `MFAUsed=Yes`. Record the Region folder. A `Failure` line is a failed sign-in
+attempt; record it too.
+
+```bash
+DAY=2026/01/01   # replace with the UTC day of the change (YYYY/MM/DD)
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  tmp="$(mktemp -d)"; trap 'rm -rf -- "$tmp"' EXIT
+  trail_pull "$CLOUDGUARD_MANAGEMENT_ACCOUNT_ID" all "$DAY" "$tmp"
+  trail_by_region "$tmp" --start "$START_2A6" --source signin.amazonaws.com --names ConsoleLogin --identity-type Root
+)
+```
+
+### Step 7 — Record
+
+Record in [CURRENT_STATE.md](CURRENT_STATE.md), masked, with which profile ran each step and
+the UTC times:
+- **Step 1:** 1a's allowed actions; per account, the audit line and verdict; which caller
+  worked for Security (`security-admin` or the Management fallback); any 1c deletion and the
+  repeat audit; 1d yes or no per account.
+- **Step 2:** the 2a pattern check; the original trust (masked) and attached policies; the 2d
+  change times and read-back results; the allow, deny, and regression test outcomes. Then
+  set [D-028](DECISIONS.md#d-028--organizationaccountaccessrole-trust-posture) to
+  **Accepted** with the date.
+- **Step 3:** the key's last 4, creation and last-used dates, the deletion time, and the
+  0-key verification.
+- **Step 4:** the before state, the setting time, and the verified policy.
+- **Step 5:** the before and after times, the MFA prompt, and the view used.
+- **Step 6:** each block's lines and counts, and the Region folder of each event.
+- Any deviation, refusal, or fallback, as found.
+
+Then update the 2A.6 row in [ROADMAP.md](ROADMAP.md) and the Snapshot.
 
 ---
 
