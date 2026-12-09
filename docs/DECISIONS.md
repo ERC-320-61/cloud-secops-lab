@@ -1138,6 +1138,8 @@ repositories and bucket contain the verified B2/B3 artifacts.
 - **Consequences:**
   - 2A.6 applies the trust in Lab, then Security, with allow, deny, and regression tests and a
     saved-original rollback.
+  - Before applying it, 2A.6 verifies from CloudTrail event history that no principal other
+    than the Management SSO administrator used the role in the last 90 days.
   - **2A.8:** applying the D-028 trust is the **first step** after each new account is
     created, before any other baseline.
   - The break-glass paths are recorded in the RUNBOOK
