@@ -122,7 +122,7 @@ class ArtifactTests(unittest.TestCase):
 
     def test_staged_bundle_rejects_extra_files_and_tampered_payload(self):
         with tempfile.TemporaryDirectory() as directory:
-            bundle = Path(directory)
+            bundle = Path(directory).resolve()
             stage = bundle / "wazuh"
             stage.mkdir()
             payload = stage / "reviewed.txt"

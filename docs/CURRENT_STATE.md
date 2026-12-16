@@ -29,6 +29,14 @@ Preserve the empty Lab runtime state and pre-teardown backup, all persistent sta
 backups, saved plans and evidence, `.cloudguard-build/bundle/`, unrelated edits, and stash.
 Verify branch and working-tree state before any later Git integration.
 
+**Second workstation (macOS laptop, 2026-12-15).** The laptop runs the Python unit tests:
+`python3.12 -m unittest discover -s scripts` passes all 17 under Homebrew Python 3.12.
+`test_staged_bundle_rejects_extra_files_and_tampered_payload` now resolves its temp directory,
+because macOS puts it under `/var`, a symlink to `/private/var`, which tripped the
+`read_bundle()` symlink guard. The guard is unchanged. The laptop has no Terraform state, no
+`.env.local` and no backend files, so Terraform and AWS work stays on the desktop until those are copied
+over and the Phase 1 states are migrated to S3.
+
 ### Phase 2A.6 root access and break-glass applied (2026-12-09)
 
 **How it ran.** The operator ran every step on 2026-12-09 by following
