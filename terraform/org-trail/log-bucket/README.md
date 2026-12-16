@@ -18,7 +18,7 @@ for the decision.
 | Lifecycle | Persistent (D-021). The bucket has `prevent_destroy`. |
 | State | Security's `cloudguard-tfstate-<ACCOUNT_ID>` bucket, key `org-trail/log-bucket/terraform.tfstate` (D-026). `init` reuses `terraform/bootstrap/state-backend/backend.security.hcl` with a `key=` override. |
 | Order | Apply **before** the trail root. The trail can't be created until this bucket policy allows it (D-018: one-directional inputs). |
-| Provider lock | `.terraform.lock.hcl` is committed. It pins `hashicorp/aws` 6.57.1, with hashes identical to the September Phase 1 lock files (HCSEC-2026-64 freeze). The runbook's `lockcheck` confirms `init` didn't change it. |
+| Provider lock | `.terraform.lock.hcl` is committed. It pins `hashicorp/aws` 6.57.1, with hashes identical to the four Phase 1 lock files: the September hashes plus the reviewed `darwin_arm64` `h1:` (HCSEC-2026-64 freeze). The runbook's `lockcheck` confirms `init` didn't change it. |
 
 ## Inputs
 

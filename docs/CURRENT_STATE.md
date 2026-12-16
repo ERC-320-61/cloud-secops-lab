@@ -691,6 +691,18 @@ in order: environment, trusted access, root A, root B, verification, deny tests,
   The reusable form of that check is `lockcheck` in
   [RUNBOOK Phase 2A.4, step 0](RUNBOOK.md#step-0--environment). Run it after every `init`
   of a new root while the freeze lasts.
+- **`darwin_arm64` `h1:` hash (2026-12-15).** On the macOS workstation, `terraform init` of
+  `terraform/organization/structure` (no `-upgrade`) verified the `darwin_arm64` package of
+  `hashicorp/aws` 6.57.1 against the September `zh:` hashes. It then added one `h1:` line for
+  that platform, `h1:Mz2BVjntgeXCYLdhPCpgTBvGNPmxJBJxqq5M4r27Hc8=`. No new version was
+  installed. An agent recomputed that `h1:` from the installed package directory, and it
+  matched.
+  - The same line was added by reviewed PR to all eight lock files, including the four
+    Phase 1 files. Nothing else changed.
+  - The Phase 1 reference set is now 18 hashes: 2 `h1:` (`linux_amd64` and `darwin_arm64`)
+    plus the 16 September `zh:` hashes, which are unchanged.
+  - `lockcheck` now ends with `lockcheck PASS` or `lockcheck FAIL: <reason>`. It reports new
+    hashes separately from a lock file that differs from the committed copy.
 - **CI actions.** The workflow pins `hashicorp/setup-terraform` v4.0.1 and
   `hashicorp/setup-packer` v3.4.0 to full commit SHAs. Those commits are dated 2026-05-12 and
   2026-06-23, and both tags still point to them.
