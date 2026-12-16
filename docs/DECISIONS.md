@@ -1149,3 +1149,77 @@ repositories and bucket contain the verified B2/B3 artifacts.
     created, before any other baseline.
   - The break-glass paths are recorded in the RUNBOOK
     ([Phase 2A.6 step 5](RUNBOOK.md#break-glass-procedure)).
+
+---
+
+## D-029 — Baseline SCPs (2A.7)
+
+- **Status:** Proposed (2026-12-16). Phase 2A.7 design. It builds on D-023 (deny-only
+  guardrails, Sandbox pilot), D-024, D-025, D-027 and D-028.
+  [Design](designs/2A7-scp-baseline.md).
+- **Context:**
+  - The SCP policy type has been enabled since 2026-12-08, with only `FullAWSAccess` attached
+    (2A.5).
+  - Today nothing stops a Lab principal from:
+    - leaving the organization
+    - creating IAM users and access keys
+    - undoing the D-028 trust on `OrganizationAccountAccessRole`
+    - working in any Region
+    - launching IMDSv1 instances
+    - using a member root password, if one were ever created
+  - 2A.8 creates Development, QA and Production directly in their OUs, with validated
+    guardrails already attached. So the guardrails must be proven first.
+- **Decision (proposed):**
+  - **Policies.** Three deny-only SCPs are attached to the **Sandbox OU only**, in addition to
+    `FullAWSAccess`:
+    - `cloudguard-baseline`:
+      - deny `organizations:LeaveOrganization`
+      - deny IAM users and user credentials (scoped to `user/*`)
+      - protect `OrganizationAccountAccessRole` from every principal except itself
+      - require IMDSv2: at launch, on modification, and for role credentials
+    - `cloudguard-region-us-east-2`:
+      - deny everything outside `us-east-2`, except the listed global services
+      - `us-east-1` allowed only for ACM, WAF and CloudTrail event-history reads
+      - `OrganizationAccountAccessRole` and `CloudGuardReadOnly` exempt
+    - `cloudguard-deny-root-longterm`: deny the member root user's long-term credentials,
+      using `aws:AssumedRoot`, so D-024 `AssumeRoot` privileged tasks keep working.
+  - **No account IDs in any policy.** Patterns use `*` for the account, which an SCP scopes
+    to the accounts it's attached to.
+  - **Deferred.**
+    - Protecting the account-level public-access settings: Sandbox wave 2, after the 2A.3
+      account-settings follow-up has applied them in Lab.
+    - Protecting security services: with Phase 2B.
+  - **Terraform.** A new persistent Management root, `terraform/organization/scps/`:
+    - key `organization/scps/terraform.tfstate`, account guard, `lockcheck`
+    - policy JSON as reviewed files
+    - `prevent_destroy` on policies but not on attachments
+    - the Sandbox OU found by name
+  - **Rollout and rollback.**
+    - Rollout: two waves from Management (baseline and root, then Region), each a saved plan
+      that's reviewed and then applied.
+    - Rollback: detach one policy from the Sandbox OU.
+  - **Later targets.** The Security OU, NonProduction and Production follow only after the
+    pilot record, each with the prerequisites in design section 1.3.
+- **Rationale:**
+  - Deny-only SCPs on top of `FullAWSAccess` are additive and reversible (D-023).
+  - Lab is disposable, so it's the right place to learn the Region exemptions before they
+    reach workloads.
+  - SCPs never constrain Management, so the operator who applies or detaches them can't be
+    locked out.
+  - Separate policies for Region and root let the two riskiest guardrails roll back alone.
+  - A separate root keeps guardrail plans away from the account resources in
+    `organization/structure` (D-027 reasoning).
+- **Consequences:**
+  - **D-028 operations change.** After G3, changes to `OrganizationAccountAccessRole`,
+    including D-028 rollbacks, run as `cloudguard-admin` → `OrganizationAccountAccessRole`,
+    not as the member account's own administrator. The RUNBOOK's 2A.6 step 2 and break-glass
+    table are updated with the code PR.
+  - **The member-root break-glass path** (password through `IAMCreateRootUserPassword`)
+    needs the root policy detached from the account's OU for the incident.
+  - **Workloads in `us-east-1`** (SprintOps; the Chillstepdudes alerting path) must be
+    resolved before the Region policy attaches to NonProduction or Production (design Q3).
+  - **A new Terraform root**, justified by this decision. The code PR updates AGENTS.md and
+    CI.
+  - **Status.** It becomes Accepted only after review, the code PR, the apply, and the
+    recorded allow, deny, regression and trail evidence. The apply waits for this review and
+    for the Phase 1 state migration.
