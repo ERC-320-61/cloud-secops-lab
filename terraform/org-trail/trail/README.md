@@ -20,7 +20,7 @@ for the decision.
 | Lifecycle | Persistent (D-021). It must be recording before 2A.5 creates any OU or enables any policy type. |
 | State | Management's `cloudguard-tfstate-<ACCOUNT_ID>` bucket, key `org-trail/trail/terraform.tfstate` (D-026). `init` reuses `terraform/bootstrap/state-backend/backend.management.hcl` with a `key=` override. |
 | Prerequisites | CloudTrail trusted access in AWS Organizations (runbook step 1). The log-bucket root applied in Security (step 2). |
-| Provider lock | `.terraform.lock.hcl` is committed. It pins `hashicorp/aws` 6.57.1, with hashes identical to the September Phase 1 lock files (HCSEC-2026-64 freeze). |
+| Provider lock | `.terraform.lock.hcl` is committed. It pins `hashicorp/aws` 6.57.1, with hashes identical to the four Phase 1 lock files: the September hashes plus the reviewed `darwin_arm64` `h1:` (HCSEC-2026-64 freeze). |
 
 ## Inputs
 

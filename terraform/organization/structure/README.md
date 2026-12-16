@@ -18,7 +18,7 @@ owns the OUs and account placement, and never the organization resource itself.
 | Lifecycle | Persistent (D-021). Every OU and account has `prevent_destroy`. |
 | State | Management's `cloudguard-tfstate-<ACCOUNT_ID>` bucket, key `organization/structure/terraform.tfstate` (D-026). `init` reuses `terraform/bootstrap/state-backend/backend.management.hcl` with a `key=` override. |
 | Prerequisites | The D-025 organization trail is recording (2A.4, verified 2026-12-08), so every change here lands in durable audit evidence. |
-| Provider lock | `.terraform.lock.hcl` is committed, a byte-for-byte copy of the bootstrap root's: `hashicorp/aws` 6.57.1, with hashes identical to the September Phase 1 lock files (HCSEC-2026-64 freeze). |
+| Provider lock | `.terraform.lock.hcl` is committed, a byte-for-byte copy of the bootstrap root's: `hashicorp/aws` 6.57.1, with hashes identical to the four Phase 1 lock files: the September hashes plus the reviewed `darwin_arm64` `h1:` (HCSEC-2026-64 freeze). |
 
 ## Inputs
 

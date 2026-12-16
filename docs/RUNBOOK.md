@@ -144,25 +144,40 @@ echo "mgmt …${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID: -4}  security …${CLOUDGUARD_
 **Lock-file check.** It's used in steps 2 and 3. It's the
 [HCSEC-2026-64](CURRENT_STATE.md#hcsec-2026-64-response-2026-12-07) check, with two parts:
 - After `init`, the root's `.terraform.lock.hcl` must still match the committed copy.
-- Every hash in it must already be present in the four Phase 1 lock files from September,
-  read from Git (`HEAD`) rather than the working tree. It prints the count of new hashes,
-  which must be `0`.
+- Every hash in it must already be present in the four Phase 1 lock files, read from Git
+  (`HEAD`) rather than the working tree. That reference set is the September hashes plus the
+  `darwin_arm64` `h1:` added by reviewed PR (see
+  [CURRENT_STATE](CURRENT_STATE.md#hcsec-2026-64-response-2026-12-07)). It prints the count
+  of new hashes, which must be `0`.
+
+It ends with `lockcheck PASS: <root>`, or with one `lockcheck FAIL:` line per failed part:
+`new hashes` (listing them) or `lock file differs from the committed copy`. On failure it
+returns non-zero, so the `set -e` subshells below stop there.
 
 ```bash
 lockcheck() {
-  local n
-  n="$(comm -23 \
-        <(grep -ohE '"(h1|zh):[^"]+"' "$1/.terraform.lock.hcl" | sort -u) \
+  local lock="$1/.terraform.lock.hcl" new n fail=0
+  new="$(comm -23 \
+        <(grep -ohE '"(h1|zh):[^"]+"' "$lock" | sort -u) \
         <(for r in packer-build wazuh-artifacts wazuh-runtime-identity wazuh-project; do
-            git show "HEAD:terraform/$r/.terraform.lock.hcl"; done | grep -oE '"(h1|zh):[^"]+"' | sort -u) \
-      | wc -l)"
+            git show "HEAD:terraform/$r/.terraform.lock.hcl"; done | grep -oE '"(h1|zh):[^"]+"' | sort -u))"
+  n="$(printf '%s' "$new" | grep -c . || true)"
   echo "new hashes in $1: $n"
-  [ "$n" -eq 0 ] && git diff --quiet -- "$1/.terraform.lock.hcl"
+  if [ "$n" -ne 0 ]; then
+    echo "lockcheck FAIL: new hashes: $n hash(es) in $lock are not in the Phase 1 reference set (HEAD):"
+    printf '%s\n' "$new" | sed 's/^/  /'
+    fail=1
+  fi
+  if ! git diff --quiet -- "$lock"; then
+    echo "lockcheck FAIL: lock file differs from the committed copy: see git diff -- $lock"
+    fail=1
+  fi
+  [ "$fail" -eq 0 ] && echo "lockcheck PASS: $1"
 }
 ```
 
-If `lockcheck` fails, **stop**. The HCSEC-2026-64 freeze forbids new provider versions. Don't
-apply. Record the output.
+If `lockcheck` prints `lockcheck FAIL`, **stop**. The HCSEC-2026-64 freeze forbids new
+provider versions. Don't apply. Record the output, and don't commit the changed lock file.
 
 ### Step 1 — CloudTrail trusted access (Management, one-time)
 
@@ -521,18 +536,28 @@ echo "mgmt …${CLOUDGUARD_MANAGEMENT_ACCOUNT_ID: -4}  security …${CLOUDGUARD_
 
 **0c. Lock-file check.** This is the same `lockcheck` as
 [2A.4 step 0](#step-0--environment), repeated so this section stands alone. It must print
-`new hashes in …: 0` and succeed, or **stop** (HCSEC-2026-64 freeze).
+`new hashes in …: 0` and `lockcheck PASS: …`. On any `lockcheck FAIL: …` line, **stop**
+(HCSEC-2026-64 freeze).
 
 ```bash
 lockcheck() {
-  local n
-  n="$(comm -23 \
-        <(grep -ohE '"(h1|zh):[^"]+"' "$1/.terraform.lock.hcl" | sort -u) \
+  local lock="$1/.terraform.lock.hcl" new n fail=0
+  new="$(comm -23 \
+        <(grep -ohE '"(h1|zh):[^"]+"' "$lock" | sort -u) \
         <(for r in packer-build wazuh-artifacts wazuh-runtime-identity wazuh-project; do
-            git show "HEAD:terraform/$r/.terraform.lock.hcl"; done | grep -oE '"(h1|zh):[^"]+"' | sort -u) \
-      | wc -l)"
+            git show "HEAD:terraform/$r/.terraform.lock.hcl"; done | grep -oE '"(h1|zh):[^"]+"' | sort -u))"
+  n="$(printf '%s' "$new" | grep -c . || true)"
   echo "new hashes in $1: $n"
-  [ "$n" -eq 0 ] && git diff --quiet -- "$1/.terraform.lock.hcl"
+  if [ "$n" -ne 0 ]; then
+    echo "lockcheck FAIL: new hashes: $n hash(es) in $lock are not in the Phase 1 reference set (HEAD):"
+    printf '%s\n' "$new" | sed 's/^/  /'
+    fail=1
+  fi
+  if ! git diff --quiet -- "$lock"; then
+    echo "lockcheck FAIL: lock file differs from the committed copy: see git diff -- $lock"
+    fail=1
+  fi
+  [ "$fail" -eq 0 ] && echo "lockcheck PASS: $1"
 }
 ```
 
