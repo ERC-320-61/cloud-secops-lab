@@ -14,12 +14,12 @@
 | Field | Value |
 | --- | --- |
 | Last updated | 2026-12-16 |
-| Latest work | [Phase 2A.7 SCP design proposed](#phase-2a7-scp-design-proposed-2026-12-16) (2026-12-16, design only, nothing applied): [design](designs/2A7-scp-baseline.md) and [D-029](DECISIONS.md#d-029--baseline-scps-2a7) **Proposed**. Three deny-only SCPs for the Sandbox OU: baseline, Region `us-east-2`, and member root long-term credentials. They would live in a new Management root, `terraform/organization/scps/`. Before it, the [2A.6 apply](#phase-2a6-root-access-and-break-glass-applied-2026-12-09) (2026-12-09, D-028 Accepted), the macOS workstation test fix (PR #15), and the `darwin_arm64` provider hash (PR #16). |
-| Git closeout | `main` is `98fac0f`, which merged PR #16 (`chore/lockfiles-darwin-arm64`). Before it, PR #15 (`fix/tests-macos-tmpdir`) and PR #14 (the 2A.6 record). This design is one local commit on `docs/2a7-scp-design`, branched from `98fac0f`. The operator pushes it. |
-| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.6 complete (the 2A.3 gate is met; 2A.4 applied 2026-12-08; 2A.5 applied 2026-12-08; 2A.6 applied 2026-12-09, D-028 Accepted). 2A.7 design proposed (D-029 Proposed, 2026-12-16); nothing applied. 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
+| Latest work | [Phase 2A.7 SCP design accepted](#phase-2a7-scp-design-accepted-2026-12-16) (2026-12-16, design only, nothing applied): [design](designs/2A7-scp-baseline.md) and [D-029](DECISIONS.md#d-029--baseline-scps-2a7) **Accepted** after the architect's review the same day, which decided all ten review questions. Three deny-only SCPs for the Sandbox OU: baseline, Region `us-east-2`, and member root long-term credentials. They would live in a new Management root, `terraform/organization/scps/`. Before it, the [2A.6 apply](#phase-2a6-root-access-and-break-glass-applied-2026-12-09) (2026-12-09, D-028 Accepted), the macOS workstation test fix (PR #15), and the `darwin_arm64` provider hash (PR #16). |
+| Git closeout | `main` is `98fac0f`, which merged PR #16 (`chore/lockfiles-darwin-arm64`). Before it, PR #15 (`fix/tests-macos-tmpdir`) and PR #14 (the 2A.6 record). The 2A.7 design is two local commits on `docs/2a7-scp-design`, branched from `98fac0f`: the design, then the architect's review. The operator pushes them. |
+| Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.6 complete (the 2A.3 gate is met; 2A.4 applied 2026-12-08; 2A.5 applied 2026-12-08; 2A.6 applied 2026-12-09, D-028 Accepted). 2A.7 design accepted (D-029 Accepted, 2026-12-16, architect review); nothing applied. 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
 | Accounts | Management stays at the organization root. Security is in the Security OU and Lab in the Sandbox OU (D-023, applied 2026-12-08). The Workloads OU, with NonProduction and Production under it, is empty. The SCP policy type is enabled with only `FullAWSAccess` attached; there are no custom SCPs. `OrganizationAccountAccessRole` in Security and Lab is trusted only by the Management SSO administrator and the reserved `CloudGuardBreakGlass` role (D-028, 2026-12-09). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
-| Next task | [Phase 1 state migration](#exact-next-logical-task) (2A.3 follow-up): move the four Phase 1 roots to the D-026 S3 backends **one at a time, each separately authorized**, after a fresh encrypted backup; success is `terraform plan` showing no changes. In parallel, the architect reviews the [2A.7 design](designs/2A7-scp-baseline.md) and the operator runs its read-only [operator checks](designs/2A7-scp-baseline.md#8-operator-checks). Then the 2A.7 code PR. The 2A.7 apply waits for the review **and** the migration. See [Do NOT work on yet](#do-not-work-on-yet). |
+| Next task | [Phase 1 state migration](#exact-next-logical-task) (2A.3 follow-up): move the four Phase 1 roots to the D-026 S3 backends **one at a time, each separately authorized**, after a fresh encrypted backup; success is `terraform plan` showing no changes. Then the operator runs the [2A.7 design](designs/2A7-scp-baseline.md)'s read-only [operator checks](designs/2A7-scp-baseline.md#8-operator-checks). Then the 2A.7 code PR. The 2A.7 apply waits for the migration **and** the code PR. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
@@ -37,11 +37,13 @@ because macOS puts it under `/var`, a symlink to `/private/var`, which tripped t
 `.env.local` and no backend files, so Terraform and AWS work stays on the desktop until those are copied
 over and the Phase 1 states are migrated to S3.
 
-### Phase 2A.7 SCP design proposed (2026-12-16)
+### Phase 2A.7 SCP design accepted (2026-12-16)
 
 **Design only.** No AWS, Terraform or Packer command ran. No Terraform code was written.
 - [docs/designs/2A7-scp-baseline.md](designs/2A7-scp-baseline.md) is the design.
-- [D-029](DECISIONS.md#d-029--baseline-scps-2a7) is **Proposed**.
+- [D-029](DECISIONS.md#d-029--baseline-scps-2a7) is **Accepted** (2026-12-16), after the
+  architect's review. Not applied. After the apply it is recorded as "Accepted, applied
+  <date>", as D-028 was.
 - AWS SCP semantics and quotas were checked against current AWS documentation on 2026-12-16.
   Every claim is cited in the design's section 10. Ten claims are marked **UNVERIFIED**
   (U1–U10), each covered by a test or an operator check.
@@ -54,7 +56,7 @@ over and the Phase 1 states are migrated to S3.
 - `aws:AssumedRoot` lets an SCP deny long-term root credentials while leaving D-024
   `AssumeRoot` sessions alone.
 
-**Proposed pilot** (Sandbox OU only, on top of `FullAWSAccess`).
+**Pilot** (Sandbox OU only, on top of `FullAWSAccess`).
 
 | SCP | Guardrails | Minified size |
 | --- | --- | --- |
@@ -80,11 +82,37 @@ over and the Phase 1 states are migrated to S3.
 - **SprintOps and the Chillstepdudes alerting path run in `us-east-1`.** That must be settled
   before the Region SCP reaches NonProduction or Production.
 
+**Architect review (2026-12-16).** All ten questions are decided
+([design section 9](designs/2A7-scp-baseline.md#9-architect-decisions-2026-12-16)). No policy
+JSON changed.
+- Q1: `OrganizationAccountAccessRole`, with the exact ARN as written, is the single privileged
+  exemption.
+- Q2: `CloudGuardReadOnly` is fully exempt from the Region policy, valid only while the
+  permission set stays `SecurityAudit`-only. **Any change to that permission set must revisit
+  G4.**
+- Q3: `us-east-1` workload needs are deferred to 2A.8/Phase 5, with no effect on the pilot.
+  The architect leans toward Production allowing `us-east-1` for the CloudFront-tied services
+  (`acm`, `wafv2`, CloudWatch alarms on CloudFront metrics, `sns`, `lambda` for alerting), and
+  SprintOps redeploying to `us-east-2` when it moves to Development.
+- Q4: detaching `cloudguard-deny-root-longterm` is a step of the member-root break-glass path.
+  The code PR adds it to the break-glass table, with the re-attach and the trail evidence.
+- Q5: IMDSv2 by the SCP plus the account default `httpTokensEnforced`, which the 2A.3
+  account-settings follow-up sets (OC-8 feeds it). No declarative policies for now.
+- Q6: the org-trail log bucket gets both, neither in the pilot: a later Security OU SCP (G5
+  extension) and the 2A.10 RCP. `DenyLogDeletion` stays.
+- Q7: the live G8-D test is declined and not authorized.
+- Q8: `OrganizationAccountAccessRole` applies the 2A.8 baseline. A provisioning role is a
+  2A.13 question.
+- Q9: an SES SMTP IAM-user exception is out of scope; prefer the SES API with a role.
+- Q10: baseline and root attach once at the Workloads OU; Region attaches per leaf OU.
+
 **Open.**
 - The [operator checks](designs/2A7-scp-baseline.md#8-operator-checks) OC-1 to OC-9: read-only,
-  before the code PR. OC-10 runs after the first deny.
-- The [architect questions](designs/2A7-scp-baseline.md#9-open-questions-for-the-architect) Q1
-  to Q10.
+  after the Phase 1 state migration and before the code PR. OC-10 runs after the first deny.
+- **G4's exemption list is final only after OC-5.** Any service OC-5 shows outside `us-east-2`
+  must be added with a justification, or explained, in the code PR.
+- For the G6 wave-2 review: whether G6 should also protect the account IMDS default that Q5
+  relies on (noted in the design, not decided).
 
 ### Phase 2A.6 root access and break-glass applied (2026-12-09)
 
@@ -1914,7 +1942,7 @@ confirmed that all images and objects survived. Whether to prune older versions 
 | Decision needed | Review point |
 | --- | --- |
 | Register a second MFA device for the Management root user, stored separately from the first, so that losing one device isn't a lockout ([recommendation](RUNBOOK.md#break-glass-procedure)) | Operator decision, no deadline. If done, record it here (no serials). |
-| SCP baseline: the [2A.7 design's open questions](designs/2A7-scp-baseline.md#9-open-questions-for-the-architect) Q1–Q10 (exemptions, `us-east-1` workload needs, member-root break-glass under the root SCP, IMDSv2 layer, the 2A.8 baseline role) | Architect review of the 2A.7 design (D-029 Proposed) |
+| SCP Region policy for NonProduction and Production: the `us-east-1` workload needs ([2A.7 Q3](designs/2A7-scp-baseline.md#9-architect-decisions-2026-12-16), deferred; the architect leans toward a Production `us-east-1` allowance for CloudFront-tied services and SprintOps moving to `us-east-2`). Q1–Q2 and Q4–Q10 were decided on 2026-12-16 (D-029 Accepted). | 2A.8 and the Phase 5 website design |
 | Workforce access and recovery, RCP scope, IAM boundaries (including for permission sets) and deployment trust | 2A.9–2A.13 |
 | Keep or delete the stopped `app-logging` trail's 0.6 MB of 2024 logs, then retire its KMS key (about $1/month) and log group | 2A.4 follow-up (D-025, [runbook step 6](RUNBOOK.md#step-6--retire-the-stopped-app-logging-trail-design-only)), separately authorized. The new organization trail is verified, so this is unblocked. The [inventory](#management-workload-inventory-2026-12-07) has the facts. |
 | Authorize each Phase 1 state migration (one root at a time) and the recovery drill | 2A.3 follow-up. The D-026 backends are live in Security, Lab, and Management (2026-12-07). Each migration needs separate authorization. The four Phase 1 roots stay on local state until then. |
@@ -1950,15 +1978,17 @@ freeze allows it. Run `init` without `-upgrade`, against each root's committed
 `.terraform.lock.hcl` (all four exist). Stop if `init` would install a version that isn't in
 the lock file.
 
-**In parallel: 2A.7 design review.** The [design](designs/2A7-scp-baseline.md) and
-[D-029](DECISIONS.md#d-029--baseline-scps-2a7) are **Proposed** (2026-12-16).
-- The architect answers the design's open questions.
-- The operator runs its read-only operator checks OC-1 to OC-9 under the `cloudguard-readonly-*`
-  profiles. These are read-only AWS commands, so they need the operator's usual authorization
-  for read-only use.
+**Then: the 2A.7 operator checks.** The [design](designs/2A7-scp-baseline.md) and
+[D-029](DECISIONS.md#d-029--baseline-scps-2a7) are **Accepted** (2026-12-16, architect
+review; [decisions](designs/2A7-scp-baseline.md#9-architect-decisions-2026-12-16)).
+- The operator runs the design's read-only operator checks OC-1 to OC-9 under the
+  `cloudguard-readonly-*` profiles. These are read-only AWS commands, so they need the
+  operator's usual authorization for read-only use.
+- OC-5 finalizes G4's exemption list.
 
-**After the migration and the review: the 2A.7 code PR**, `terraform/organization/scps/` with
-its CI and unit test, and the RUNBOOK updates the design lists. **Then the 2A.7 apply**, wave
+**After the checks: the 2A.7 code PR**, `terraform/organization/scps/` with its CI and unit
+test, and the RUNBOOK updates the design lists (including the break-glass table's detach,
+re-attach and trail evidence for `cloudguard-deny-root-longterm`). **Then the 2A.7 apply**, wave
 by wave, on the Sandbox OU (Lab), separately authorized. 2A.7 must be complete before 2A.8,
 whose first step for each new account is the D-028 trust.
 
@@ -2011,11 +2041,11 @@ until its roadmap item is reached and explicitly authorized:
   accounts, and enabling any other policy type. Changing trusted access or the feature set
   is a reviewed CLI step under D-027, each separately authorized.
 - **Custom SCPs:** creating or attaching any SCP, RCP or other organization policy.
-  - SCP **content** is now designed
-    ([2A.7 design](designs/2A7-scp-baseline.md), D-029 Proposed).
-  - The 2A.7 **code PR** waits for the design review.
-  - The 2A.7 **apply** waits for the design review **and** the Phase 1 state migration, and
-    then needs its own authorization, wave by wave.
+  - SCP **content** is designed and accepted
+    ([2A.7 design](designs/2A7-scp-baseline.md), D-029 Accepted 2026-12-16).
+  - The 2A.7 **code PR** waits for the operator checks.
+  - The 2A.7 **apply** waits for the Phase 1 state migration **and** the code PR, and then
+    needs its own authorization, wave by wave.
   - RCPs wait for 2A.10.
   - Today only AWS's automatic `FullAWSAccess` is attached. Don't detach it, and don't
     disable the SCP policy type.

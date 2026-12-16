@@ -1154,9 +1154,12 @@ repositories and bucket contain the verified B2/B3 artifacts.
 
 ## D-029 — Baseline SCPs (2A.7)
 
-- **Status:** Proposed (2026-12-16). Phase 2A.7 design. It builds on D-023 (deny-only
-  guardrails, Sandbox pilot), D-024, D-025, D-027 and D-028.
-  [Design](designs/2A7-scp-baseline.md).
+- **Status:** Accepted (2026-12-16): the design was approved in the architect's review on
+  2026-12-16. **Not yet applied.** After the apply and its recorded evidence, the status
+  becomes "Accepted, applied <date>", as for D-028. Phase 2A.7 decision. It builds on D-023
+  (deny-only guardrails, Sandbox pilot), D-024, D-025, D-027 and D-028.
+  [Design](designs/2A7-scp-baseline.md), with the
+  [architect decisions](designs/2A7-scp-baseline.md#9-architect-decisions-2026-12-16).
 - **Context:**
   - The SCP policy type has been enabled since 2026-12-08, with only `FullAWSAccess` attached
     (2A.5).
@@ -1169,7 +1172,7 @@ repositories and bucket contain the verified B2/B3 artifacts.
     - using a member root password, if one were ever created
   - 2A.8 creates Development, QA and Production directly in their OUs, with validated
     guardrails already attached. So the guardrails must be proven first.
-- **Decision (proposed):**
+- **Decision:**
   - **Policies.** Three deny-only SCPs are attached to the **Sandbox OU only**, in addition to
     `FullAWSAccess`:
     - `cloudguard-baseline`:
@@ -1181,6 +1184,8 @@ repositories and bucket contain the verified B2/B3 artifacts.
       - deny everything outside `us-east-2`, except the listed global services
       - `us-east-1` allowed only for ACM, WAF and CloudTrail event-history reads
       - `OrganizationAccountAccessRole` and `CloudGuardReadOnly` exempt
+      - the exemption list is final only after operator check OC-5: any service it shows
+        outside `us-east-2` is added with a justification, or explained, in the code PR
     - `cloudguard-deny-root-longterm`: deny the member root user's long-term credentials,
       using `aws:AssumedRoot`, so D-024 `AssumeRoot` privileged tasks keep working.
   - **No account IDs in any policy.** Patterns use `*` for the account, which an SCP scopes
@@ -1198,8 +1203,38 @@ repositories and bucket contain the verified B2/B3 artifacts.
     - Rollout: two waves from Management (baseline and root, then Region), each a saved plan
       that's reviewed and then applied.
     - Rollback: detach one policy from the Sandbox OU.
-  - **Later targets.** The Security OU, NonProduction and Production follow only after the
-    pilot record, each with the prerequisites in design section 1.3.
+  - **Later targets.** The Security OU, Workloads, NonProduction and Production follow only
+    after the pilot record, each with the prerequisites in design section 1.3.
+    - `cloudguard-baseline` and `cloudguard-deny-root-longterm` attach once at the
+      **Workloads OU**, inherited by NonProduction and Production.
+    - `cloudguard-region-us-east-2` attaches **per leaf OU** (NonProduction, Production),
+      because Production will need `us-east-1` exceptions.
+  - **Architect decisions (2026-12-16)** on the design's review questions:
+    - Q1: `OrganizationAccountAccessRole`
+      (`arn:aws:iam::*:role/OrganizationAccountAccessRole`, exactly) is the single privileged
+      exemption.
+    - Q2: `CloudGuardReadOnly` is fully exempt from the Region policy, valid only while the
+      permission set stays `SecurityAudit`-only. Any change to that permission set must
+      revisit the Region policy.
+    - Q3: the `us-east-1` workload needs are deferred to 2A.8/Phase 5, with no effect on the
+      pilot. The architect's lean: Production allows `us-east-1` for the CloudFront-tied
+      services (`acm`, `wafv2`, CloudWatch alarms on CloudFront metrics, `sns`, and `lambda`
+      for alerting); SprintOps redeploys to `us-east-2` when it moves to Development.
+    - Q4: detaching `cloudguard-deny-root-longterm` is a step of the member-root break-glass
+      path.
+    - Q5: IMDSv2 is enforced by the SCP plus the account default `httpTokensEnforced`, set by
+      the 2A.3 account-settings follow-up. No declarative policies for now.
+    - Q6: the org-trail log bucket gets both, neither in the pilot: a later SCP on the
+      Security OU (a G5 extension) against Security's own administrators, and the 2A.10 RCP
+      against access from outside the organization. The `DenyLogDeletion` bucket policy
+      stays.
+    - Q7: the live member-root deny test (G8-D) is declined. The root policy rests on AWS's
+      documented pattern plus the `AssumeRoot` allow test.
+    - Q8: `OrganizationAccountAccessRole` applies the 2A.8 account baseline. A dedicated
+      provisioning role is a 2A.13 question.
+    - Q9: an IAM-user exception for SES SMTP is out of scope. Prefer the SES API with a role;
+      any exception would be path-scoped, Production only, decided in Phase 5.
+    - Q10: the mixed attachment levels above.
 - **Rationale:**
   - Deny-only SCPs on top of `FullAWSAccess` are additive and reversible (D-023).
   - Lab is disposable, so it's the right place to learn the Region exemptions before they
@@ -1215,11 +1250,15 @@ repositories and bucket contain the verified B2/B3 artifacts.
     not as the member account's own administrator. The RUNBOOK's 2A.6 step 2 and break-glass
     table are updated with the code PR.
   - **The member-root break-glass path** (password through `IAMCreateRootUserPassword`)
-    needs the root policy detached from the account's OU for the incident.
+    needs `cloudguard-deny-root-longterm` detached from the account's OU for the incident
+    (Q4). The code PR adds the detach, the re-attach and the trail evidence to the
+    break-glass table.
   - **Workloads in `us-east-1`** (SprintOps; the Chillstepdudes alerting path) must be
-    resolved before the Region policy attaches to NonProduction or Production (design Q3).
+    resolved before the Region policy attaches to NonProduction or Production (Q3, deferred
+    to 2A.8/Phase 5).
   - **A new Terraform root**, justified by this decision. The code PR updates AGENTS.md and
     CI.
-  - **Status.** It becomes Accepted only after review, the code PR, the apply, and the
-    recorded allow, deny, regression and trail evidence. The apply waits for this review and
-    for the Phase 1 state migration.
+  - **Sequence.** The design is accepted. Next come the Phase 1 state migration, the
+    read-only operator checks, and the code PR. The apply waits for the migration and the
+    code PR, and needs its own authorization, wave by wave. It is recorded as "Accepted,
+    applied <date>" only after the recorded allow, deny, regression and trail evidence.

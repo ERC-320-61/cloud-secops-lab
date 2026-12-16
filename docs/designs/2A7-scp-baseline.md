@@ -1,9 +1,12 @@
 # Phase 2A.7 — Baseline SCPs, piloted on the Sandbox OU
 
-> Status: **design proposed, 2026-12-16. Nothing here is applied.**
-> [D-029](../DECISIONS.md#d-029--baseline-scps-2a7) records the decision as **Proposed**.
-> The Terraform code comes in a separate PR after this design is reviewed. The apply needs
-> its own authorization, and it waits for this review and for the Phase 1 state migration
+> Status: **design accepted, 2026-12-16 (architect review). Nothing here is applied.**
+> [D-029](../DECISIONS.md#d-029--baseline-scps-2a7) is **Accepted**. The architect's decisions
+> on the review questions are in [section 9](#9-architect-decisions-2026-12-16). After the
+> apply, D-029 is recorded as "Accepted, applied <date>", as D-028 was.
+> The Terraform code comes in a separate PR, after the operator checks in
+> [section 8](#8-operator-checks). The apply needs its own authorization, and it waits for the
+> Phase 1 state migration and the code PR
 > ([CURRENT_STATE](../CURRENT_STATE.md#exact-next-logical-task)).
 >
 > Builds on [D-023](../DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)
@@ -22,7 +25,7 @@
 AWS documentation during this design. They are collected in
 [section 10.1](#101-unverified-items), and each is covered by a test or an operator check.
 Placeholders: `${MGMT}`, `${SECURITY}`, `${LAB}` are account IDs from `.env.local`, and
-`ou-…`/`p-…` are IDs that are read at run time and never committed. **The proposed policies
+`ou-…`/`p-…` are IDs that are read at run time and never committed. **The policies
 contain no account IDs at all**: every ARN pattern uses `*` for the account, which is safe
 because an SCP only ever evaluates principals of the accounts it is attached to **[O3]**.
 
@@ -71,11 +74,12 @@ Each step needs its own authorization and its own allow, deny and regression rec
 
 | Target | When | Policies | What must be true first |
 | --- | --- | --- | --- |
-| **Sandbox OU (Lab)** | 2A.7 pilot | baseline, region, root ([section 4](#4-packaging)) | This design reviewed and D-029 Accepted. The Phase 1 state migration of the Lab roots is done, so a no-change `terraform plan` can serve as regression evidence. The operator checks in [section 8](#8-operator-checks) are recorded. |
+| **Sandbox OU (Lab)** | 2A.7 pilot | baseline, region, root ([section 4](#4-packaging)) | D-029 Accepted (done, 2026-12-16). The code PR merged. The Phase 1 state migration of the Lab roots is done, so a no-change `terraform plan` can serve as regression evidence. The operator checks in [section 8](#8-operator-checks) are recorded. |
 | **Sandbox OU, wave 2** | After the 2A.3 account-settings follow-up has applied the settings in Lab | account-settings ([G6](#g6--protect-account-level-public-access-settings-deferred)) | The settings are on in Lab, or attaching would block applying them. Pilot wave 1 is recorded as complete. |
-| **NonProduction OU** (Development, QA) | 2A.8, before the accounts are created there (D-023: "created directly into their target OUs with the validated baseline guardrails already attached") | baseline and root at creation. Region only after the SprintOps decision. | **SprintOps runs entirely in `us-east-1`** ([inventory](../CURRENT_STATE.md#management-workload-inventory-2026-12-07)), so either Development adds `us-east-1` or SprintOps moves to `us-east-2` in Phase 5. The D-028 trust step (2A.8 step 1) runs through `OrganizationAccountAccessRole`, which [G3](#g3--protect-organizationaccountaccessrole-and-its-d-028-trust) exempts. The role that applies the 2A.8 account baseline is named and, where needed, exempted. |
-| **Production OU** | 2A.8, at creation | baseline and root at creation. Region after the website design. | The Chillstepdudes alerting path runs in `us-east-1`: CloudFront Function logs, a Lambda and an SNS topic ([inventory](../CURRENT_STATE.md#management-workload-inventory-2026-12-07)). The region policy only exempts ACM, WAF, CloudFront and Route 53, so the Phase 5 website design must either accept `us-east-1` for those services in Production, or relocate them. |
-| **Security OU** | After the pilot, before Phase 2B enables services | baseline, root, region; security-services ([G5](#g5--protect-security-services-and-org-trail-resources-deferred)) with 2B | A Security-specific review: the D-024 `AssumeRoot` caller lives here; the Packer execution role (D-013) and the AMI and snapshot shares (D-015); the org-trail log bucket (D-025); the state bucket's `S3UnlockBucketPolicy` recovery (D-026). A read-only regional-activity check of Security, as in OC-5. |
+| **Workloads OU** (inherited by NonProduction and Production) | 2A.8, before any account is created under it (D-023: "created directly into their target OUs with the validated baseline guardrails already attached") | baseline and root, **attached once here** ([Q10](#9-architect-decisions-2026-12-16)) | Pilot wave 1 is recorded as complete. The D-028 trust step (2A.8 step 1) and the rest of the 2A.8 account baseline run through `OrganizationAccountAccessRole` ([Q8](#9-architect-decisions-2026-12-16)), which [G3](#g3--protect-organizationaccountaccessrole-and-its-d-028-trust) and G4 already exempt. |
+| **NonProduction OU** (Development, QA) | Region only, per leaf OU ([Q10](#9-architect-decisions-2026-12-16)), after the `us-east-1` decision ([Q3](#9-architect-decisions-2026-12-16), deferred to 2A.8/Phase 5) | region | **SprintOps runs entirely in `us-east-1`** ([inventory](../CURRENT_STATE.md#management-workload-inventory-2026-12-07)). The architect's lean: SprintOps redeploys to `us-east-2` when it moves to Development, so NonProduction can take the same region policy as Sandbox. |
+| **Production OU** | Region only, per leaf OU ([Q10](#9-architect-decisions-2026-12-16)), after the Phase 5 website design ([Q3](#9-architect-decisions-2026-12-16)) | region (a Production variant, if the Q3 lean holds) | The Chillstepdudes alerting path runs in `us-east-1`: CloudFront Function logs, a Lambda and an SNS topic ([inventory](../CURRENT_STATE.md#management-workload-inventory-2026-12-07)). The architect's lean: Production allows `us-east-1` for the CloudFront-tied services (`acm`, `wafv2`, CloudWatch alarms on CloudFront metrics, `sns`, and `lambda` for alerting). That would be a separate, Production-only region policy, reviewed then; the Sandbox policy doesn't change. |
+| **Security OU** | After the pilot, before Phase 2B enables services | baseline, root, region; security-services ([G5](#g5--protect-security-services-and-org-trail-resources-deferred)) with 2B, plus the G5 log-bucket extension ([Q6](#9-architect-decisions-2026-12-16)) | A Security-specific review: the D-024 `AssumeRoot` caller lives here; the Packer execution role (D-013) and the AMI and snapshot shares (D-015); the org-trail log bucket (D-025); the state bucket's `S3UnlockBucketPolicy` recovery (D-026). A read-only regional-activity check of Security, as in OC-5. |
 | **Root** | Not planned | — | Attaching to the root adds nothing for Management **[O3]** and would hit every OU at once. Per-OU attachment keeps the blast radius small. |
 
 ---
@@ -138,8 +142,9 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
     step 1a).
   - AWS's example also covers the account password policy. It's left out here because Lab has
     no users. Revisit it if 2A.9 needs it.
-- **Targets eventually.** Every OU. Production: see Q9 (an IAM user for SES SMTP, if a website
-  ever needs one).
+- **Targets eventually.** Every OU. An IAM user for SES SMTP is **out of scope**
+  ([Q9](#9-architect-decisions-2026-12-16)): websites should use the SES API with a role. Any
+  IAM-user exception would be path-scoped, Production only, and decided in Phase 5.
 - **Interactions.**
   - Management's IAM user and the break-glass principal live in Management and are
     unaffected (D-024, D-028).
@@ -169,7 +174,9 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
   }
   ```
 
-- **Exemption: the role itself.**
+- **Exemption: the role itself**, `arn:aws:iam::*:role/OrganizationAccountAccessRole`, exactly
+  as written. **Decided ([Q1](#9-architect-decisions-2026-12-16)):** this is the single
+  privileged exemption across the guardrails.
   - Only someone who has assumed `OrganizationAccountAccessRole` can change it. Under D-028
     that's the Management SSO administrator or a declared break-glass.
   - This lines up change authority with D-028's trust, and it keeps 2A.8 working: a new
@@ -232,6 +239,11 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
   holds the three `us-east-1`-pinned entries to `us-east-1` or `us-east-2` only, instead of any
   Region. AWS's own example simply exempts `acm:*` and `wafv2:*` everywhere **[X1]**.
 
+- **The exemption list is final only after OC-5.** [OC-5](#8-operator-checks) lists the
+  services Lab principals used outside `us-east-2` in the last 90 days. Any service it shows
+  that isn't exempted below must be **added with a justification, or explained** (why it may
+  be denied), in the code PR, before the list is treated as final.
+
 - **Exempt services.** Each one is justified below. Anything not listed is denied outside
   `us-east-2`.
 
@@ -260,11 +272,14 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
     `wellarchitected`: not used by this platform.
   - IAM Identity Center needs no exemption. Its instance is in `us-east-2` (2A.1).
 
-- **Principal exemptions.**
+- **Principal exemptions.** Both are **Decided**
+  ([Q1, Q2](#9-architect-decisions-2026-12-16)).
   1. **`OrganizationAccountAccessRole`.** It's the path for an administrator or break-glass
      user to remove or inspect a stray resource in another Region without detaching the
      policy. Only the D-028 principals can reach it.
-  2. **The `CloudGuardReadOnly` Identity Center role.**
+  2. **The `CloudGuardReadOnly` Identity Center role, fully exempt.** The exemption is valid
+     **only while the permission set stays `SecurityAudit`-only. Any change to that permission
+     set must revisit G4.**
      - It holds only `SecurityAudit` (2A.1).
      - Seeing every Region is a security requirement: finding resources created before the
        SCP, or by something the SCP doesn't cover (service-linked roles **[O3]**).
@@ -275,7 +290,9 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
        to it are Identity Center changes, which need explicit authorization (CURRENT_STATE,
        Do NOT).
 - **Targets eventually.** Sandbox now. Security after its review. NonProduction and Production
-  after the `us-east-1` workload questions (Q3) are settled.
+  per leaf OU ([Q10](#9-architect-decisions-2026-12-16)), after the `us-east-1` workload
+  question ([Q3](#9-architect-decisions-2026-12-16)), deferred to 2A.8/Phase 5, is settled. It
+  doesn't affect the pilot.
 - **Interactions.**
   - Phase 1 is `us-east-2` only: the VPC, endpoints, EC2, SSM, ECR and S3 artifacts (D-009,
     D-017).
@@ -324,11 +341,17 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
     those exemptions belong in 2B's design.
 - **Exemptions when it lands.** `OrganizationAccountAccessRole` only, as the controlled
   change path. The Security account may need the 2B deployment role (2A.13) instead.
-- **Targets eventually.** Every OU, with 2B. For the Security OU it must also cover the
-  org-trail log bucket: `s3:DeleteBucket`, `s3:PutBucketPolicy`,
-  `s3:PutLifecycleConfiguration` and `s3:PutBucketVersioning` on
-  `arn:aws:s3:::cloudguard-org-trail-*`, with the Security administrator exempted for the
-  `log-bucket` root. Or this moves to an RCP in 2A.10. Q6 asks which.
+- **Targets eventually.** Every OU, with 2B.
+- **Org-trail log bucket: Decided ([Q6](#9-architect-decisions-2026-12-16)), both an SCP and an
+  RCP, for different jobs, neither in the pilot.**
+  - A later **G5 extension** on the Security OU stops Security's own administrators from
+    changing the log bucket: for example `s3:DeleteBucket`, `s3:PutBucketPolicy`,
+    `s3:PutLifecycleConfiguration` and `s3:PutBucketVersioning` on
+    `arn:aws:s3:::cloudguard-org-trail-*`. Its exemption, and so the path for future
+    `log-bucket` root changes, is settled in that extension's review; under Q1 the default is
+    `OrganizationAccountAccessRole`.
+  - The **2A.10 RCP** handles access to the bucket from outside the organization.
+  - The existing `DenyLogDeletion` bucket policy statement stays.
 
 ### G6 — Protect account-level public-access settings (deferred)
 
@@ -367,7 +390,14 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
     the mode was found.
   - `EnableImageBlockPublicAccess` isn't denied: it only turns protection on.
 - **Exemption.** `OrganizationAccountAccessRole`, for reviewed changes and for the 2A.8
-  account baseline, if that runs through it (Q8).
+  account baseline, which runs through it (**Decided**,
+  [Q8](#9-architect-decisions-2026-12-16)). A dedicated provisioning role is a 2A.13 question;
+  if one is created, it needs adding to the G3 and G6 exemptions then.
+- **For the wave-2 review, not decided here.** Q5 makes the account IMDS default
+  (`httpTokensEnforced`) one of the account settings the 2A.3 follow-up sets. The statement
+  above doesn't protect it. The wave-2 review should decide whether G6 also denies changing
+  the instance metadata defaults (`ec2:ModifyInstanceMetadataDefaults`; action name to be
+  checked in the Service Authorization Reference). The JSON above is unchanged.
 - **Why it's deferred, as a sequenced wave 2.**
   - In Lab, snapshot block public access is `unblocked` and there's no S3 account block
     (2A.1). Attaching now would block the 2A.3 follow-up, which runs as Lab
@@ -419,10 +449,11 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
   [the live page](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ExamplePolicies_EC2.html#iam-example-instance-metadata).
   The dry-run tests in [section 6](#6-test-plan) prove the launch statement either way.
 - **Exemptions: none.** No platform workload needs IMDSv1.
-- **Account-level alternative.** EC2 can enforce IMDSv2 per account and Region
-  (`httpTokensEnforced`), directly or through a declarative policy **[E2]**. Declarative
-  policies are another organization policy type. Enabling one is a D-027 CLI step, so it's
-  left to Q5. The SCP is enough on its own.
+- **Enforcement layers: Decided ([Q5](#9-architect-decisions-2026-12-16)).** The SCP (G7)
+  **plus** the account default `httpTokensEnforced`, which EC2 supports per account and Region
+  **[E2]**. The 2A.3 account-settings follow-up sets that default, using
+  [OC-8](#8-operator-checks)'s reading as its starting point. **No declarative policies for
+  now** (they're another organization policy type, which would need a D-027 CLI step).
 - **Targets eventually.** Every OU.
 - **Interactions.**
   - Phase 1 already complies (D-019).
@@ -469,16 +500,30 @@ The pilot recommendation is in [section 2.9](#29-recommendation-pilot-set). Ever
   - **UNVERIFIED (U3):** that SCPs apply to `AssumeRoot` sessions at all, and that their
     `aws:PrincipalArn` is the root ARN. Both are inferred from this AWS pattern, not stated
     outright. The allow test (G8-A) still holds whichever way it turns out.
+  - **Evidence basis: Decided ([Q7](#9-architect-decisions-2026-12-16)).** No live deny test
+    (G8-D) is run. G8 rests on AWS's documented pattern **[I3]** plus the G8-A allow test.
 - **Consequence for break-glass.**
   - The RUNBOOK's "member root needed (rare)" path ends in a **long-term root sign-in**: a
     password created through `IAMCreateRootUserPassword`. Under G8 that sign-in can do
     nothing.
   - SCPs can't restrict a few root-only tasks anyway **[O4]**. For anything else, the path
-    gains a step: **from Management, detach the root policy from the account's OU for the
-    incident, and re-attach it afterwards.**
+    gains a step: **from Management, detach `cloudguard-deny-root-longterm` from the account's
+    OU for the incident, and re-attach it afterwards.** **Decided
+    ([Q4](#9-architect-decisions-2026-12-16)):** this detach is a step of the member-root
+    break-glass path.
   - That's why G8 is a policy of its own ([section 4](#4-packaging)). Detaching it leaves G1
     to G4 and G7 in force.
-  - The code PR updates the break-glass table.
+  - The code PR adds the step to the [break-glass table](../RUNBOOK.md#break-glass-procedure):
+    - the detach, from Management;
+    - the **re-attach** after the incident, with a `list-policies-for-target` read-back;
+    - the trail evidence: the `DetachPolicy` and `AttachPolicy` events, read from
+      Management's prefix in `us-east-1`
+      (`--source organizations.amazonaws.com --names DetachPolicy,AttachPolicy`), as in
+      [section 6.4](#64-trail-evidence).
+  - The detach applies to the whole OU (for Sandbox, only Lab). On Workloads, where G8
+    attaches once for both children ([Q10](#9-architect-decisions-2026-12-16)), it would
+    lift G8 for every account under Workloads for the incident. The break-glass table must
+    say so.
 - **Exemptions: none.**
 - **Targets eventually.** Every OU.
 
@@ -537,13 +582,22 @@ that could, in principle, affect the item.
   gets its own policy, so detaching it leaves the rest in force.
 - The other guardrails are low-risk and rarely change, so they share one policy.
 
-**Per-target count.**
-- The Sandbox OU gets `FullAWSAccess` plus 3 = **4 of 10**, rising to 5 with wave 2. That
-  assumes `FullAWSAccess` counts toward the limit, which is likely because it's attached
-  directly but not stated (UNVERIFIED, U1).
-- The fullest planned target is Security: `FullAWSAccess` plus 5 = 6 of 10, still leaving 4
-  for future SCPs.
-- Inherited policies don't count toward the limit **[O2]**.
+**Per-target count.** These counts assume `FullAWSAccess` counts toward the limit, which is
+likely because it's attached directly but not stated (UNVERIFIED, U1). Inherited policies
+don't count toward the limit **[O2]**. Workload attachment levels follow
+[Q10](#9-architect-decisions-2026-12-16).
+
+| Target | Direct attachments | Count (of 10) |
+| --- | --- | --- |
+| Sandbox OU (pilot) | `FullAWSAccess`, baseline, region, root | **4**; 5 with wave 2 (account-settings) |
+| Workloads OU | `FullAWSAccess`, baseline, root (inherited by both children) | **3** |
+| NonProduction OU | `FullAWSAccess`, region | **2** |
+| Production OU | `FullAWSAccess`, a Production region variant (if the Q3 lean holds) | **2** |
+| Security OU | `FullAWSAccess`, baseline, region, root, security-services, account-settings | **6**; 7 if the G5 log-bucket extension (Q6) is a policy of its own |
+
+- Where account-settings and security-services attach for the workload OUs is decided when
+  they land. At Workloads they'd make it 5 of 10.
+- Every target keeps at least 3 attachments free.
 - If attachments run short, `cloudguard-account-settings` can merge into
   `cloudguard-baseline`. Size isn't the constraint: everything together is about 3,900
   characters.
@@ -669,17 +723,7 @@ read). The dry-runs launch into Lab's default VPC.
 | **G7-D** | `lab-admin` | the same with `HttpTokens=optional` | `UnauthorizedOperation`. The decoded message names the SCP. | the same |
 | G7-D2 | `lab` | the same pair | the same results | the same |
 | **G8-A** | `security-admin` (the D-024 caller) | RUNBOOK 2A.6 step 1b, the Lab block (`assume-root` `IAMAuditRootUserCredentials`, four reads) | `password=absent access_keys=0 signing_certificates=0 mfa_devices=0`, the same as on 2026-12-09 | Security prefix `us-east-2`: `AssumeRoot` `OK`. Lab prefix `us-east-1`, `--identity-type Root`: four reads, `GetLoginProfile` `NoSuchEntityException` |
-| G8-D | — | **Not run by default.** Lab has no long-term root credential to test with (2A.6). | — | — |
-
-**G8-D, optional and separately authorized.**
-1. `security-admin` → `assume-root` with `IAMCreateRootUserPassword` on Lab → set a temporary
-   password.
-2. Sign in to the Lab root console in a private window.
-3. Open one read view. Expect an access-denied banner.
-4. `assume-root` with `IAMDeleteRootUserCredentials` → delete the login profile.
-5. Re-run G8-A. Expect `password=absent`.
-
-Run it only if the architect wants live proof (Q7). It creates a credential, briefly.
+| G8-D | — | **Not authorized. Not run.** The architect declined a live deny test ([Q7](#9-architect-decisions-2026-12-16)), which would have meant creating a temporary Lab root password. G8 rests on AWS's documented pattern **[I3]** plus G8-A. | — | — |
 
 ### 6.2 Phase 1 regression: read-only CLI
 
@@ -727,10 +771,11 @@ Run it only if the architect wants live proof (Q7). It creates a credential, bri
 All steps run from Management under `cloudguard-admin`, which SCPs never constrain **[O3]**.
 
 0. **Preconditions.**
-   - D-029 Accepted.
+   - D-029 Accepted (done: design approved 2026-12-16).
+   - The operator checks recorded, with OC-5's services reconciled against G4's exemption
+     list in the code PR.
    - The code PR merged with CI green.
    - The Lab Phase 1 roots migrated, with no-change plans.
-   - The operator checks recorded.
    - Explicit authorization for the apply.
 1. **Init.**
    `terraform -chdir=terraform/organization/scps init -reconfigure -input=false -backend-config="$BOOT/backend.management.hcl" -backend-config="key=organization/scps/terraform.tfstate"`,
@@ -749,7 +794,8 @@ All steps run from Management under `cloudguard-admin`, which SCPs never constra
 5. Run the tests ([section 6](#6-test-plan)).
 6. **Wave 1b:** the same plan, apply and read-back steps for `region`, then the G4 tests.
 7. **Record** in CURRENT_STATE: times, plan summaries, every test result and the trail
-   evidence. D-029 → Accepted only after the record. Then 2A.8 may proceed.
+   evidence. Then update D-029's status to "Accepted, applied <date>", as D-028 was. Then
+   2A.8 may proceed.
 
 ### 7.2 Rollback
 
@@ -799,45 +845,74 @@ Run these before the code PR. **All are read-only, under the `cloudguard-readonl
 | OC-2 | `cloudguard-readonly-lab` | `aws iam list-users --query 'length(Users)'`; `aws iam list-roles --query "Roles[?!starts_with(Path,'/aws-reserved/') && !starts_with(Path,'/aws-service-role/')].RoleName"` | G2 assumes no IAM users. Lists the non-SSO roles that the guardrails would apply to. |
 | OC-3 | `cloudguard-readonly-lab` | `aws iam get-role --role-name OrganizationAccountAccessRole --query 'Role.AssumeRolePolicyDocument.Statement[0].Condition' \| mask`; `aws iam list-role-tags --role-name OrganizationAccountAccessRole --query 'Tags[].Key'` | The D-028 condition is still in place. The tag key `cloudguard-scp-probe` doesn't exist, so G3-A and G3-D are no-ops. |
 | OC-4 | `cloudguard-readonly-lab` | For each Region from `aws ec2 describe-regions --query 'Regions[].RegionName' --output text`: `aws ec2 describe-instances --region "$r" --query 'length(Reservations)'`, `aws ec2 describe-vpcs --region "$r" --filters Name=is-default,Values=false --query 'length(Vpcs)'`, `aws lambda list-functions --region "$r" --query 'length(Functions)'`. Plus `aws s3api list-buckets --query 'Buckets[].Name' \| mask` and each bucket's `get-bucket-location`. | Shows what Lab holds outside `us-east-2` before G4 makes it hard to manage. Expect nothing beyond default VPCs. |
-| OC-5 | `cloudguard-readonly-lab` | For `us-east-1` and `us-west-2`: `aws cloudtrail lookup-events --region "$r" --start-time "$(date -u -d '-90 days' +%FT%TZ)" --query 'Events[].EventSource' --output text \| tr '\t' '\n' \| sort \| uniq -c` (macOS: `date -u -v-90d`) | Which services Lab principals actually used outside `us-east-2` in the last 90 days. Anything not in G4's exemption list must be explained before the pilot. |
+| OC-5 | `cloudguard-readonly-lab` | For `us-east-1` and `us-west-2`: `aws cloudtrail lookup-events --region "$r" --start-time "$(date -u -d '-90 days' +%FT%TZ)" --query 'Events[].EventSource' --output text \| tr '\t' '\n' \| sort \| uniq -c` (macOS: `date -u -v-90d`) | Which services Lab principals actually used outside `us-east-2` in the last 90 days. G4's exemption list is final only after this check: any service it shows that isn't exempted must be added with a justification, or explained, in the code PR ([G4](#g4--region-restriction-to-us-east-2)). |
 | OC-6 | `cloudguard-readonly-lab` | `v=$(aws iam get-policy --policy-arn arn:aws:iam::aws:policy/PowerUserAccess --query Policy.DefaultVersionId --output text)`; `aws iam get-policy-version --policy-arn arn:aws:iam::aws:policy/PowerUserAccess --version-id "$v" --query 'PolicyVersion.Document.Statement[].[Effect,NotAction,Action]'` | Confirms `LabOperator` lacks `organizations:LeaveOrganization`. That's G1-D's double safety. |
 | OC-7 | `cloudguard-readonly-lab` | `aws iam list-roles --path-prefix /aws-reserved/sso.amazonaws.com/ --query 'Roles[].[Path,RoleName]' --output text \| sed -E 's/_[0-9a-f]{16}$/_…/'` | The three SSO role names and their path match G4's `CloudGuardReadOnly` pattern. |
-| OC-8 | `cloudguard-readonly-lab`, or `lab` if denied | `aws ec2 get-instance-metadata-defaults --region us-east-2` | The current account-level IMDS default, for Q5. |
+| OC-8 | `cloudguard-readonly-lab`, or `lab` if denied | `aws ec2 get-instance-metadata-defaults --region us-east-2` | The current account-level IMDS default. It feeds the 2A.3 account-settings follow-up, which sets `httpTokensEnforced` ([Q5](#9-architect-decisions-2026-12-16)). |
 | OC-9 | `cloudguard-readonly-lab` | `aws ec2 get-snapshot-block-public-access-state --region us-east-2`; `aws ec2 get-image-block-public-access-state --region us-east-2`; `aws ec2 get-ebs-encryption-by-default --region us-east-2`; `aws s3control get-public-access-block --account-id "$CLOUDGUARD_LAB_ACCOUNT_ID" 2>&1 \| mask` | The G6 baseline. Re-run immediately before wave 2. |
 | OC-10 | after the first SCP deny (G2-D); `security-admin` | Pull that event's log file (`trail_pull` Lab `us-east-1`) and print only whether its `errorMessage` contains "service control policy" | Settles U5. It decides whether the `--errors` mode can classify SCP denials. |
 
 ---
 
-## 9. Open questions for the architect
+## 9. Architect decisions (2026-12-16)
 
-1. **`OrganizationAccountAccessRole` as the single privileged exemption** (G3, G4, and later G5
-   and G6). Accept it? It ties guardrail exemptions to D-028's trust. Any Management
-   administrator who reaches the role bypasses G3 and G4 in members, which D-028 already
-   accepts.
-2. **`CloudGuardReadOnly` fully exempt from G4.** Accept it, or exempt only reads
-   (`NotAction`-style read prefixes)? A full exemption is simpler and correct while the
-   permission set stays `SecurityAudit`-only.
-3. **`us-east-1` workload needs.**
-   - Chillstepdudes alerting (CloudFront Function logs → Lambda → SNS) and all of SprintOps
-     run in `us-east-1`.
-   - For Production and Development: add `us-east-1` for `logs`, `lambda`, `sns` (and
-     `apigateway`, `dynamodb` for SprintOps), or move them in Phase 5?
-   - This decides when G4 can attach to NonProduction and Production.
-4. **Member-root break-glass under G8.** Accept "detach the root policy from the OU for the
-   incident" as a step of the rare member-root path?
-5. **IMDSv2 enforcement layer.** The SCP alone? Or also the account default
-   `httpTokensEnforced`, or an EC2 declarative policy (a new policy type, a D-027 CLI step)?
-6. **G5 for Security.** Protect the org-trail log bucket with an SCP (Security OU) or with an
-   RCP (2A.10)? And which role exemptions does 2B's enrollment model need?
-7. **G8-D live test.** Run the optional temporary-root-password test once, or accept G8 on
-   AWS's documented pattern plus the G8-A allow test?
-8. **2A.8 baseline role.** Which principal applies the new accounts' settings and D-028
-   trust: `OrganizationAccountAccessRole` (already exempt) or a 2A.13 deployment role (which
-   would need adding to the G3 and G6 exemptions)?
-9. **SES SMTP or other IAM-user needs in Production.** If a website ever needs IAM-user SMTP
-   credentials, G2 needs a reviewed exception. Is that out of scope?
-10. **Attachment level for workloads.** Attach to the leaf OUs (NonProduction, Production),
-    as proposed, so their Region needs can differ? Or to Workloads?
+The architect reviewed this design on 2026-12-16 and decided every question that was open.
+Each decision is carried into the sections it affects and into
+[D-029](../DECISIONS.md#d-029--baseline-scps-2a7). **No policy JSON changed as a result.**
+
+1. **`OrganizationAccountAccessRole` as the single privileged exemption** (G3, G4, and later
+   G5 and G6).
+   **Decided: Accepted.** `OrganizationAccountAccessRole` is the single privileged exemption,
+   with the exact ARN as written: `arn:aws:iam::*:role/OrganizationAccountAccessRole`. It ties
+   guardrail exemptions to D-028's trust. Any Management administrator who reaches the role
+   bypasses G3 and G4 in members, which D-028 already accepts.
+2. **`CloudGuardReadOnly` fully exempt from G4.**
+   **Decided: Accepted.** The full exemption stands, valid **only while the permission set
+   stays `SecurityAudit`-only. Any change to that permission set must revisit G4.**
+3. **`us-east-1` workload needs** (the Chillstepdudes alerting path and all of SprintOps run
+   in `us-east-1`).
+   **Decided: Deferred to 2A.8/Phase 5. No effect on the pilot.** The architect's lean:
+   - Production allows `us-east-1` for the CloudFront-tied services: `acm`, `wafv2`,
+     CloudWatch alarms on CloudFront metrics, `sns`, and `lambda` for alerting.
+   - SprintOps redeploys to `us-east-2` when it moves to Development.
+
+   This still decides when G4 can attach to NonProduction and Production
+   ([section 1.3](#13-later-attachment-plan)).
+4. **Member-root break-glass under G8.**
+   **Decided: Accepted.** Detaching `cloudguard-deny-root-longterm` is a step of the
+   member-root break-glass path. The code PR adds it to the break-glass table, with the
+   re-attach step and the trail evidence ([G8](#g8--deny-the-member-root-users-long-term-credentials-d-024-safe)).
+5. **IMDSv2 enforcement layer.**
+   **Decided: the SCP (G7) plus the account default `httpTokensEnforced`**, set by the 2A.3
+   account-settings follow-up. OC-8 feeds it. **No declarative policies for now.**
+6. **G5 for Security: protect the org-trail log bucket with an SCP or an RCP?**
+   **Decided: both, for different jobs, neither in the pilot.**
+   - A later SCP on the Security OU (the G5 extension) stops Security's own administrators
+     changing the log-bucket policy.
+   - The 2A.10 RCP handles access from outside the organization.
+   - The existing `DenyLogDeletion` bucket policy statement stays.
+
+   2B's enrollment exemptions stay with 2B's design ([G5](#g5--protect-security-services-and-org-trail-resources-deferred)).
+7. **G8-D live test.**
+   **Decided: Declined.** G8-D is not run and not authorized. G8 rests on AWS's documented
+   pattern plus the G8-A allow test. The optional procedure is removed from
+   [section 6.1](#61-per-guardrail-tests).
+8. **2A.8 baseline role.**
+   **Decided: `OrganizationAccountAccessRole` applies the 2A.8 baseline.** It's already
+   exempt. A dedicated provisioning role is a 2A.13 question; if one is created, it must be
+   added to the G3 and G6 exemptions then.
+9. **SES SMTP or other IAM-user needs in Production.**
+   **Decided: Out of scope.** Prefer the SES API with a role. Any IAM-user exception would be
+   path-scoped, Production only, and decided in Phase 5.
+10. **Attachment level for workloads.**
+    **Decided: mixed.**
+    - `cloudguard-baseline` and `cloudguard-deny-root-longterm` attach **once at the
+      Workloads OU**, inherited by NonProduction and Production.
+    - `cloudguard-region-us-east-2` attaches **per leaf OU** (NonProduction, Production),
+      because Production will need `us-east-1` exceptions.
+
+    See [section 1.3](#13-later-attachment-plan) and the per-target counts in
+    [section 4](#4-packaging).
 
 ---
 
@@ -876,7 +951,7 @@ Checked 2026-12-16.
 | --- | --- | --- |
 | U1 | `FullAWSAccess` counts toward the 10-per-target limit. Likely, since it's attached directly **[O2]**. | OC-1 count. The plan leaves 5–6 free anyway. |
 | U2 | How fast a **detach** takes effect (attach is "immediately" **[O7]**). The detach page didn't load. | Rollback step "re-run the failing call" |
-| U3 | SCPs apply to `AssumeRoot` sessions, and their `aws:PrincipalArn` is `arn:aws:iam::<acct>:root`. Inferred from AWS's own `aws:AssumedRoot` SCP **[I3]**. | G8-A (allow) works either way. G8-D (optional) proves the deny. |
+| U3 | SCPs apply to `AssumeRoot` sessions, and their `aws:PrincipalArn` is `arn:aws:iam::<acct>:root`. Inferred from AWS's own `aws:AssumedRoot` SCP **[I3]**. | G8-A (allow) works either way. The live deny test G8-D was declined (Q7), so the deny side rests on AWS's documented pattern. |
 | U4 | The exact JSON of `RequireImdsV2AtLaunch` and `DenyImdsV1OnExistingInstances` (`ec2:MetadataHttpTokens`, `ec2:Attribute/HttpTokens`) and how they behave when a request omits metadata options. Read from a summary of **[E1]**. | The code PR checks it against the live page. G7-A and G7-D dry-runs. R-7. |
 | U5 | CloudTrail `errorMessage` carries "service control policy", and EC2 dry-run calls are logged | OC-10; the G7 trail check |
 | U6 | The IAM policy simulator includes SCPs | G2-D2 calibration before relying on G1-D2 |
