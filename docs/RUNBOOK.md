@@ -1958,9 +1958,12 @@ Then update the 2A.6 row in [ROADMAP.md](ROADMAP.md) and the Snapshot.
 
 ## Phase 1 state migration
 
-**Status:** root 1, `terraform/wazuh-runtime-identity` (Lab), is prepared on branch
-`feat/2a3-migrate-wazuh-runtime-identity`: the code and the blocks below. **Not yet run.** The
-other three roots follow, one PR each. This is a 2A.3 follow-up.
+**Status:** root 1, `terraform/wazuh-runtime-identity` (Lab), was **migrated and verified on
+2026-12-17 (UTC)**
+([record](CURRENT_STATE.md#phase-1-state-migration-root-1-migrated-and-verified-2026-12-17)).
+Its run showed that Terraform gives the S3 copy a new lineage, so steps 4a and 6d now check
+the state's content, not its lineage. The other three roots follow, one PR each. This is a
+2A.3 follow-up.
 [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends) is the decision, and the
 [2A.3 design, section 6](designs/2A3-iac-safety-baseline.md#6-state-migration-and-recovery-drill)
 is the plan.
@@ -1998,7 +2001,7 @@ changed resource arguments. The lock file doesn't change.
 | 1 | Pre-flight: a byte-exact copy of the local state into an archive outside the repository (mode 700). Record serial, lineage, resource count and SHA-256. The S3 key must not exist. | `404` |
 | 2 | `terraform init -migrate-state` with the account's `backend.<account>.hcl` and a `key=` override | `Successfully configured the backend "s3"!` |
 | 3 | `lockcheck` | `lockcheck PASS` |
-| 4 | The S3 object has the pre-flight lineage and resource count, and the same serial or one higher. Then `terraform plan -detailed-exitcode`. | exit code `0`, `No changes.` |
+| 4 | The S3 object's resources and outputs are identical (`jq -S`) to the pre-migration copy's, with the same resource count and SSE-S3. Record its new lineage, serial and version ID. Then `terraform plan -detailed-exitcode`. | exit code `0`, `No changes.` |
 | 5 | Move the local leftovers into the archive, never deleting them, and record their SHA-256 | the state list reads from S3 |
 | 6 | Rollback, only if step 3 or 4 fails | a plan with exit code `0` on the restored local state |
 | 7 | Record, push, CI, merge. Merge only after step 4 passes. | |
@@ -2009,17 +2012,24 @@ state, made after the root's last state change (D-026, the operator's gpg proced
 
 | Root | Account and profile | Backend file in `terraform/bootstrap/state-backend/` | Key | Local state today |
 | --- | --- | --- | --- | --- |
-| `terraform/wazuh-runtime-identity` | Lab, `lab-admin` | `backend.lab.hcl` | `wazuh-runtime-identity/terraform.tfstate` | `terraform.tfstate`, `default` workspace, 5 resources. [Blocks below.](#root-1--terraformwazuh-runtime-identity-lab) |
+| `terraform/wazuh-runtime-identity` | Lab, `lab-admin` | `backend.lab.hcl` | `wazuh-runtime-identity/terraform.tfstate` | **Migrated 2026-12-17 (UTC).** It was `terraform.tfstate`, `default` workspace, 5 resources. [Blocks below.](#root-1--terraformwazuh-runtime-identity-lab) |
 | `terraform/wazuh-artifacts` | Security, `security-admin` | `backend.security.hcl` | `wazuh-artifacts/terraform.tfstate` | `terraform.tfstate`, `default`, 10 resources |
 | `terraform/packer-build` | Security, `security-admin` | `backend.security.hcl` | `packer-build/terraform.tfstate` | `terraform.tfstate.d/security/terraform.tfstate` (workspace `security`), 12 resources. D-026 moves it to the plain key and archives the empty Management `default` state without migrating it. Its PR adds both steps. |
 | `terraform/wazuh-project` | Lab, `lab-admin` | `backend.lab.hcl` | `wazuh-project/terraform.tfstate` | `terraform.tfstate` with no resources. With nothing to copy, its PR defines the success check. |
 
 **What `init -migrate-state` does to the local files.** After the copy, Terraform empties the
 local `terraform.tfstate` (0 bytes) and writes the previous content to
-`terraform.tfstate.backup`. It rewrites that content, so the backup isn't guaranteed to be
-byte-identical. That's why step 1 keeps a byte-exact copy, and why the rollback restores from
-it. Step 5 records what is actually left. Keep the root's `.terraform/` directory: it holds
-the backend setting that steps 4 and 6 read.
+`terraform.tfstate.backup`. In root 1's run the backup was byte-identical to the
+pre-migration copy, but nothing guarantees that. Step 1 keeps a byte-exact copy, and the
+rollback restores from it. Step 5 records what is actually left. Keep the root's
+`.terraform/` directory: it holds the backend setting that steps 4 and 6 read.
+
+**What it does to the S3 copy: a new lineage.** Terraform 1.17.2 copies the resources and
+outputs, but the S3 state starts a **new lineage at serial 1** (observed 2026-12-17, root 1).
+So step 4a doesn't compare lineage or serial. It requires the resources and outputs to be
+identical to the pre-migration copy's, and records the new lineage, serial and version ID in
+`$ARCHIVE/postmigration.env`. Step 6d uses that record to decide whether the S3 object is
+this run's.
 
 **Reading the `-migrate-state` prompt.** The question is always `Do you want to copy existing
 state to the new backend?`. The text above it tells the cases apart:
@@ -2094,7 +2104,10 @@ lockcheck() {
 **0c. Checks (no AWS call).** **Run from the PR branch, not `main`.** The block stops unless:
 - the checkout is on `$BRANCH`, with no uncommitted change in the root and its `backend.tf`
   present
-- Terraform is `1.17.2` (`/.terraform-version`), and `jq` and `sha256sum` are installed
+- Terraform is `1.17.2` (`/.terraform-version`), and `jq` and `sha256sum` are installed.
+  Use HashiCorp's release binary, never a snap or another auto-updating channel. On
+  2026-12-11 the desktop's snap updated itself to 1.17.3, and this check stopped root 1's
+  run (CURRENT_STATE, HCSEC-2026-64 section).
 - the root's selected workspace is `default`
 - `backend.lab.hcl` is Git-ignored and names the Lab bucket, `us-east-2`,
   `use_lockfile = true`, and `encrypt = true`
@@ -2224,14 +2237,22 @@ don't plan or apply, don't commit the lock file, record the output, and roll bac
 
 #### Step 4 — Verify
 
-**4a. The S3 state is the local state.** The block checks that the root's backend setting in
-`.terraform/` names the Lab bucket and the key. It streams the S3 object to `jq` without
-writing it to disk, and compares it with the pre-flight record: the same lineage and resource
-count, and the same serial or one higher. It also requires SSE-S3 (`AES256`) on the object and
-prints its version ID.
+**4a. The S3 state holds the local state's content.** The block checks that the root's
+backend setting in `.terraform/` names the Lab bucket and the key. It reads the S3 object into
+memory, never to disk, and checks it against the pre-migration copy:
+- `{resources, outputs}`, normalized with `jq -S`, byte-identical to the pre-migration
+  copy's
+- the same resource count
+- SSE-S3 (`AES256`) on the object
+
+Lineage and serial are not compared: Terraform 1.17.2 starts a new lineage at serial 1 on a
+local→S3 migration (observed 2026-12-17). The block prints both and records them, with the
+object's version ID and the time, in `$ARCHIVE/postmigration.env` for step 6d. It writes that
+file only when every check passes.
 
 ```bash
 ( set -euo pipefail
+  umask 077
   export AWS_PROFILE=lab-admin
   test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_LAB_ACCOUNT_ID"
   . "$ARCHIVE/preflight.env"
@@ -2240,20 +2261,29 @@ prints its version ID.
   [ "$btype" = s3 ]
   [ "$bbucket" = "$BUCKET" ]
   [ "$bkey" = "$KEY" ]
-  IFS=$'\t' read -r serial lineage count < <(aws s3 cp "s3://$BUCKET/$KEY" - 2> >(mask >&2) \
-    | jq -r '[.serial, .lineage, (.resources | length)] | @tsv')
-  echo "s3:         serial=$serial lineage=$lineage resources=$count"
-  echo "pre-flight: serial=$PRE_SERIAL lineage=$PRE_LINEAGE resources=$PRE_COUNT"
-  [ "$lineage" = "$PRE_LINEAGE" ]
-  [ "$count" -eq "$PRE_COUNT" ]
-  [ "$serial" -eq "$PRE_SERIAL" ] || [ "$serial" -eq $((PRE_SERIAL + 1)) ]
   read -r vid sse size < <(aws s3api head-object --bucket "$BUCKET" --key "$KEY" \
     --query '[VersionId, ServerSideEncryption, ContentLength]' --output text 2> >(mask >&2))
   echo "object: version $vid, $sse, $size bytes"
   [ "$sse" = AES256 ]
+  obj="$(aws s3 cp "s3://$BUCKET/$KEY" - 2> >(mask >&2))"
+  IFS=$'\t' read -r serial lineage count < <(jq -r '[.serial, .lineage, (.resources | length)] | @tsv' <<<"$obj")
+  echo "s3:         serial=$serial lineage=$lineage resources=$count"
+  echo "pre-flight: serial=$PRE_SERIAL lineage=$PRE_LINEAGE resources=$PRE_COUNT"
+  [ "$count" -eq "$PRE_COUNT" ] || { echo "STOP: $count resources in S3, $PRE_COUNT before" >&2; exit 1; }
+  pre="$(jq -S '{resources, outputs}' "$ARCHIVE/terraform.tfstate.pre-migration")"
+  post="$(jq -S '{resources, outputs}' <<<"$obj")"
+  [ "$pre" = "$post" ] || { echo "STOP: resources or outputs differ from the pre-migration copy" >&2; exit 1; }
+  echo "resources and outputs: identical (jq -S), sha256 $(printf '%s\n' "$post" | sha256sum | cut -c1-16)…"
+  printf 'POST_LINEAGE=%s\nPOST_SERIAL=%s\nPOST_VERSION_ID=%s\nPOST_TIME=%s\n' \
+    "$lineage" "$serial" "$vid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$ARCHIVE/postmigration.env"
+  echo "recorded in postmigration.env: lineage $lineage, serial $serial, version $vid"
   echo "4a PASS"
 )
 ```
+
+Expect `serial=1` and a lineage different from the pre-flight one, `AES256`,
+`resources and outputs: identical`, and `4a PASS`. Run 4a again if needed: it rewrites
+`postmigration.env` only when the checks pass again.
 
 **4b. Plan.** `-detailed-exitcode` returns 0 for no changes, 2 for changes, and 1 for an
 error. The full output goes to the archive, because it contains account IDs. The block prints
@@ -2372,10 +2402,12 @@ lock file, which matters only if step 3 failed.
 
 Expect `Terraform has detected you're unconfiguring your previously set "s3" backend.`, then
 `Successfully unset the backend "s3". Terraform will now operate locally.`
-- Usually there's no question: the S3 state equals the restored copy, or doesn't exist.
-- If the text says `An existing non-empty state already exists in the new backend`, the
-  question means "overwrite the restored local copy?". **Type `no`.** That keeps the
+- If the S3 object exists, expect a question. Its lineage differs from the restored copy's
+  (see 4a), so Terraform doesn't treat the two as the same state, even with identical
+  content. The text says `An existing non-empty state already exists in the new backend`,
+  and the question means "overwrite the restored local copy?". **Type `no`.** That keeps the
   restored copy.
+- There's no question if no S3 object exists.
 - If it says `No existing state was found in the newly configured "local" backend`, 6a didn't
   restore the copy. Press Ctrl-C and repeat 6a.
 - If it fails because the S3 state can't be read, for example after a bucket-policy lockout
@@ -2411,10 +2443,17 @@ still complete. Record the drift. Fixing it is a separate, authorized task.
 nothing unless all of these hold:
 - step 1 saw `404` for the key. `preflight.env` only exists if it did.
 - an object exists at the key now
-- its lineage is this run's
+- it is this run's object:
+  - if 4a passed, its lineage equals `POST_LINEAGE` in `$ARCHIVE/postmigration.env`. The
+    lineage can't be compared with the pre-flight one, because the migration starts a new
+    lineage (see 4a).
+  - if `postmigration.env` doesn't exist (the run failed before 4a passed), its
+    `{resources, outputs}` are identical (`jq -S`) to the pre-migration copy's, with the
+    pre-flight resource count
 
-The delete adds a delete marker. Versioning keeps the migrated version as a noncurrent
-version: 90 days, and the newest 10 are always kept (D-026).
+In any other case the block stops and deletes nothing. The delete adds a delete marker.
+Versioning keeps the migrated version as a noncurrent version: 90 days, and the newest 10 are
+always kept (D-026).
 
 ```bash
 ( set -euo pipefail
@@ -2425,15 +2464,28 @@ version: 90 days, and the newest 10 are always kept (D-026).
     [[ "$out" == *"(404)"* ]] || { echo "STOP: head-object: $(mask <<<"$out")" >&2; exit 1; }
     echo "no S3 object at $KEY: nothing to remove"; exit 0
   fi
-  lineage="$(aws s3 cp "s3://$BUCKET/$KEY" - 2> >(mask >&2) | jq -r .lineage)"
-  [ "$lineage" = "$PRE_LINEAGE" ] || { echo "STOP: the S3 object isn't this run's state (lineage $lineage). Don't delete it." >&2; exit 1; }
+  obj="$(aws s3 cp "s3://$BUCKET/$KEY" - 2> >(mask >&2))"
+  lineage="$(jq -r .lineage <<<"$obj")"
+  if [ -e "$ARCHIVE/postmigration.env" ]; then
+    . "$ARCHIVE/postmigration.env"
+    [ "$lineage" = "$POST_LINEAGE" ] \
+      || { echo "STOP: S3 lineage $lineage isn't the one 4a recorded ($POST_LINEAGE). Don't delete it." >&2; exit 1; }
+    echo "this run's object: lineage $lineage matches postmigration.env"
+  else
+    pre="$(jq -S '{resources, outputs}' "$ARCHIVE/terraform.tfstate.pre-migration")"
+    post="$(jq -S '{resources, outputs}' <<<"$obj")"
+    count="$(jq '.resources | length' <<<"$obj")"
+    [ "$count" -eq "$PRE_COUNT" ] && [ "$pre" = "$post" ] \
+      || { echo "STOP: no postmigration.env, and the S3 object's content isn't the pre-migration state. Don't delete it." >&2; exit 1; }
+    echo "this run's object: no postmigration.env; resources and outputs identical to the pre-migration copy"
+  fi
   aws s3api delete-object --bucket "$BUCKET" --key "$KEY" --query '[DeleteMarker, VersionId]' --output text 2> >(mask >&2)
   echo "current objects under ${KEY%/*}/: $(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "${KEY%/*}/" \
     --query 'Contents[].Key' --output text 2> >(mask >&2))"
 )
 ```
 
-Expect `True` with the delete marker's version ID, then
+Expect a `this run's object: …` line, then `True` with the delete marker's version ID, then
 `current objects under wazuh-runtime-identity/: None`. A remaining
 `wazuh-runtime-identity/terraform.tfstate.tflock` is a lock left by an interrupted run. Once
 `pgrep -ax terraform` prints nothing, delete it with the same `delete-object` command and
@@ -2454,7 +2506,8 @@ output, 6b's prompt and answer, 6c's result, and 6d's delete marker. Don't merge
 Only after step 4 passed and step 5 ran:
 1. Record in [CURRENT_STATE.md](CURRENT_STATE.md), masked: the authorization and backup
    dates; step 1's serial, lineage, count, SHA-256 and `404`; step 2's time and prompt;
-   `lockcheck PASS`; 4a's lines with the version ID; 4b's `No changes.` and exit code 0;
+   `lockcheck PASS`; 4a's lines, with the new lineage, serial and version ID; 4b's
+   `No changes.` and exit code 0;
    step 5's moved files, sizes and `SHA256SUMS`; and which profile ran each step.
 2. Update the documents that still call this root's state local:
    - CURRENT_STATE: the state table and the identity entry under "Components in code"

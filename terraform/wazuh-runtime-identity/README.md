@@ -11,9 +11,12 @@ split it out of `terraform/wazuh-project/` to break a circular dependency:
   depends on no other root.
 
 > **Status.** Applied and verified in Lab on 2026-11-22 (five resources, `default`
-> workspace). The move to the D-026 S3 backend is **prepared, not yet run**. Until the operator
-> runs [RUNBOOK, Phase 1 state migration](../../docs/RUNBOOK.md#phase-1-state-migration), the
-> live state is the local `terraform.tfstate` in this directory. Any change here is a
+> workspace). **Migrated to the D-026 S3 backend on 2026-12-17 (UTC), verified:** the S3
+> state holds the same resources and outputs as the local state did, and `terraform plan`
+> shows no changes
+> ([record](../../docs/CURRENT_STATE.md#phase-1-state-migration-root-1-migrated-and-verified-2026-12-17),
+> [procedure](../../docs/RUNBOOK.md#phase-1-state-migration)). The live state is the S3
+> object. The former local files are archived outside the repository. Any change here is a
 > separately authorized operator task.
 
 ## Lifecycle and state
@@ -89,7 +92,8 @@ BOOT="$PWD/terraform/bootstrap/state-backend"
 )
 ```
 
-If `head-object` fails with `404`, the migration hasn't run: don't init, follow the runbook.
+If `head-object` fails with `404`, the S3 state is missing: don't init. Stop and investigate.
+S3 versioning keeps the earlier versions (D-026).
 After an init, run the runbook's `lockcheck` (Phase 1 state migration, step 0b). It must
 print `lockcheck PASS`.
 
@@ -115,12 +119,15 @@ short:
    revert after it has merged.
 2. Move the local leftovers of the migration into the archive (never delete them). Then copy
    the retained pre-migration copy back to `terraform.tfstate` and check its SHA-256.
-3. Run `terraform init -migrate-state`. If Terraform asks whether to overwrite the state in the
-   new `local` backend, answer `no`, to keep the restored copy.
+3. Run `terraform init -migrate-state`. Terraform asks whether to overwrite the state in the
+   new `local` backend: the S3 copy has its own lineage, so it doesn't count as the same
+   state. Answer `no`, to keep the restored copy.
 4. `terraform plan -detailed-exitcode` must exit 0 against the local state.
-5. Only if this run created the S3 object (the pre-flight saw `404`, and the object's lineage
-   is the local state's), delete it. With versioning on, that adds a delete marker and keeps
-   the version as history.
+5. Only if this run created the S3 object, delete it. The pre-flight saw `404`, and either the
+   object's lineage is the one the migration recorded (`postmigration.env`), or, without that
+   record, its resources and outputs are identical to the pre-migration copy's. The lineage
+   can't be compared with the local state's: the migration gives the S3 copy a new lineage.
+   With versioning on, the delete adds a delete marker and keeps the version as history.
 
 The retained copy matches the live resources only until the first apply on the S3 backend.
 After an apply, migrate the **current** S3 state back instead: skip the restore in step 2,

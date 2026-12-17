@@ -219,10 +219,14 @@ backup is verified, the backend design and live backends are in place, and CI is
   [Record](CURRENT_STATE.md#d-026-state-backends-bootstrapped-2026-12-07)
 
 **2A.3 follow-ups.** Each is a separately authorized task. None of them blocks 2A.4.
-- [ ] Phase 1 state migration, one root at a time.
+- [ ] Phase 1 state migration, one root at a time. **Root 1, `wazuh-runtime-identity`
+  (Lab): migrated and verified on 2026-12-17 (UTC)**
+  ([record](CURRENT_STATE.md#phase-1-state-migration-root-1-migrated-and-verified-2026-12-17)).
+  Next: `wazuh-artifacts`, then `packer-build`, then `wazuh-project`.
 - [ ] The Phase 1 code changes: provider account guards, `prevent_destroy`, and the empty
   default security group for `packer-build`
-  ([checkov triage](designs/checkov-baseline.md)).
+  ([checkov triage](designs/checkov-baseline.md)). Done for `wazuh-runtime-identity`
+  (2026-12-16); each other root's changes come with its migration PR.
 - [ ] The Packer execution role tag conditions and their test build.
 - [ ] The account settings in Management, Security, and Lab.
 - [ ] The recovery drill on Lab `wazuh-project`.
