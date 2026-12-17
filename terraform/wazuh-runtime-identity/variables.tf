@@ -50,3 +50,20 @@ variable "security_account_id" {
     error_message = "security_account_id must be a 12-digit AWS account ID."
   }
 }
+
+
+############################################################
+# Account guard (D-026 / 2A.3): Lab account only. This is the account the
+# root RUNS in; security_account_id above is the account it GRANTS against.
+# Supply TF_VAR_expected_account_id="$CLOUDGUARD_LAB_ACCOUNT_ID".
+############################################################
+
+variable "expected_account_id" {
+  description = "12-digit Lab account ID. The provider refuses to run in any other account. Required, no default."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
+  }
+}

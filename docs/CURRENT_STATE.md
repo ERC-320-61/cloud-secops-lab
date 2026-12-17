@@ -14,12 +14,12 @@
 | Field | Value |
 | --- | --- |
 | Last updated | 2026-12-16 |
-| Latest work | [Phase 2A.7 SCP design accepted](#phase-2a7-scp-design-accepted-2026-12-16) (2026-12-16, design only, nothing applied): [design](designs/2A7-scp-baseline.md) and [D-029](DECISIONS.md#d-029--baseline-scps-2a7) **Accepted** after the architect's review the same day, which decided all ten review questions. Three deny-only SCPs for the Sandbox OU: baseline, Region `us-east-2`, and member root long-term credentials. They would live in a new Management root, `terraform/organization/scps/`. Before it, the [2A.6 apply](#phase-2a6-root-access-and-break-glass-applied-2026-12-09) (2026-12-09, D-028 Accepted), the macOS workstation test fix (PR #15), and the `darwin_arm64` provider hash (PR #16). |
-| Git closeout | `main` is `98fac0f`, which merged PR #16 (`chore/lockfiles-darwin-arm64`). Before it, PR #15 (`fix/tests-macos-tmpdir`) and PR #14 (the 2A.6 record). The 2A.7 design is two local commits on `docs/2a7-scp-design`, branched from `98fac0f`: the design, then the architect's review. The operator pushes them. |
+| Latest work | [Phase 1 state migration, root 1 prepared](#phase-1-state-migration-root-1-prepared-2026-12-16) (2026-12-16, code and RUNBOOK only, **not yet run**): `terraform/wazuh-runtime-identity` (Lab) gets the account guard, `backend.tf`, `required_version >= 1.10` and `prevent_destroy` on its role and instance profile, a README, and the RUNBOOK section [Phase 1 state migration](RUNBOOK.md#phase-1-state-migration). Its local state is unchanged. Before it, the [Phase 2A.7 SCP design accepted](#phase-2a7-scp-design-accepted-2026-12-16) (2026-12-16, design only, nothing applied): [design](designs/2A7-scp-baseline.md) and [D-029](DECISIONS.md#d-029--baseline-scps-2a7) **Accepted** after the architect's review the same day, which decided all ten review questions. Three deny-only SCPs for the Sandbox OU: baseline, Region `us-east-2`, and member root long-term credentials. They would live in a new Management root, `terraform/organization/scps/`. Before it, the [2A.6 apply](#phase-2a6-root-access-and-break-glass-applied-2026-12-09) (2026-12-09, D-028 Accepted), the macOS workstation test fix (PR #15), and the `darwin_arm64` provider hash (PR #16). |
+| Git closeout | `main` is `f98d3fd`, which merged PR #17 (`docs/2a7-scp-design`, the 2A.7 design and its architect review). Before it, PR #16 (`chore/lockfiles-darwin-arm64`) and PR #15 (`fix/tests-macos-tmpdir`). The root-1 migration code is one local commit on `feat/2a3-migrate-wazuh-runtime-identity`, branched from `f98d3fd` and not pushed. The operator runs the migration from that branch, adds the record, then pushes and merges. |
 | Phase status | **Phase 0 complete. Phase 1 complete. Phase 2A in progress: 2A.1–2A.6 complete (the 2A.3 gate is met; 2A.4 applied 2026-12-08; 2A.5 applied 2026-12-08; 2A.6 applied 2026-12-09, D-028 Accepted). 2A.7 design accepted (D-029 Accepted, 2026-12-16, architect review); nothing applied. 2A.3 follow-ups and the 2A.4 `app-logging` retirement stay open, each separately authorized.** |
 | Accounts | Management stays at the organization root. Security is in the Security OU and Lab in the Sandbox OU (D-023, applied 2026-12-08). The Workloads OU, with NonProduction and Production under it, is empty. The SCP policy type is enabled with only `FullAWSAccess` attached; there are no custom SCPs. `OrganizationAccountAccessRole` in Security and Lab is trusted only by the Management SSO administrator and the reserved `CloudGuardBreakGlass` role (D-028, 2026-12-09). Development, QA, and Production are approved target accounts awaiting provisioning (D-020, 2A.8). |
 | Phase 1 evidence | December 3 deploy, validation, and runtime-only teardown passed. Lab runtime is removed and its IAM identity persists. Security build resources, AMI and snapshot, three ECR digests, and 14 S3 checksums were reverified. Management rollback AMI and snapshot were retained and reverified. The December 7 discovery reconfirmed the Security and Lab persistent resources and the absence of the runtime. |
-| Next task | [Phase 1 state migration](#exact-next-logical-task) (2A.3 follow-up): move the four Phase 1 roots to the D-026 S3 backends **one at a time, each separately authorized**, after a fresh encrypted backup; success is `terraform plan` showing no changes. Then the operator runs the [2A.7 design](designs/2A7-scp-baseline.md)'s read-only [operator checks](designs/2A7-scp-baseline.md#8-operator-checks). Then the 2A.7 code PR. The 2A.7 apply waits for the migration **and** the code PR. See [Do NOT work on yet](#do-not-work-on-yet). |
+| Next task | [Phase 1 state migration](#exact-next-logical-task) (2A.3 follow-up): move the four Phase 1 roots to the D-026 S3 backends **one at a time, each separately authorized**, after a fresh encrypted backup; success is `terraform plan` showing no changes. **Root 1 (`wazuh-runtime-identity`) is prepared on its branch, not yet run:** the operator runs [RUNBOOK steps 0–7](RUNBOOK.md#root-1--terraformwazuh-runtime-identity-lab) after authorization. Then `wazuh-artifacts`, `packer-build` and `wazuh-project`, one PR each. Then the operator runs the [2A.7 design](designs/2A7-scp-baseline.md)'s read-only [operator checks](designs/2A7-scp-baseline.md#8-operator-checks). Then the 2A.7 code PR. The 2A.7 apply waits for the migration **and** the code PR. See [Do NOT work on yet](#do-not-work-on-yet). |
 
 ### Resume in the local checkout
 
@@ -36,6 +36,83 @@ because macOS puts it under `/var`, a symlink to `/private/var`, which tripped t
 `read_bundle()` symlink guard. The guard is unchanged. The laptop has no Terraform state, no
 `.env.local` and no backend files, so Terraform and AWS work stays on the desktop until those are copied
 over and the Phase 1 states are migrated to S3.
+
+### Phase 1 state migration, root 1 prepared (2026-12-16)
+
+**Code and RUNBOOK only. Not yet run.** No AWS, Terraform, Packer or gpg command ran. No state
+file, `.terraform/` directory or lock file was touched. The work is one local commit on
+`feat/2a3-migrate-wazuh-runtime-identity`, not pushed. Root 1's state is still the local
+`terraform.tfstate`.
+
+**Code, `terraform/wazuh-runtime-identity/`.**
+- `providers.tf`: `required_version = ">= 1.10"` (was `">= 1.7.0"`), for S3 native locking.
+  `hashicorp/aws ~> 6.57.0` is unchanged. The provider gets
+  `allowed_account_ids = [var.expected_account_id]`. There are no `default_tags`, unlike the
+  Phase 2A roots: they would change the live tags.
+- `variables.tf`: a required `expected_account_id` (12-digit validation, no default), from
+  `CLOUDGUARD_LAB_ACCOUNT_ID`. No existing variable held the Lab ID. `security_account_id` is
+  the Security ID that the role's policies grant against.
+- `backend.tf` (new): `backend "s3" {}`. The key is `wazuh-runtime-identity/terraform.tfstate`.
+  `init` reuses the Git-ignored `terraform/bootstrap/state-backend/backend.lab.hcl` with a
+  `key=` override, as the Phase 2A roots do.
+- `iam.tf`: `prevent_destroy` on `aws_iam_role.wazuh_ec2` and
+  `aws_iam_instance_profile.wazuh_ec2`, as in the 2A.3 design's section 3. Not on the SSM
+  attachment or the two inline policies: nothing outside the role refers to them, and the code
+  rebuilds them exactly. The [root README](../terraform/wazuh-runtime-identity/README.md) gives
+  the reason for each of the five resources.
+- `README.md` (new): purpose (D-018), state, the account guard, inputs, the five resources,
+  init and plan after the migration, and rollback.
+- After the migration, the plan must show **no changes**. The edits touch only the account
+  guard, the backend, the version constraint and two lifecycle blocks.
+
+**RUNBOOK.** A new section,
+[Phase 1 state migration](RUNBOOK.md#phase-1-state-migration). It has the per-root procedure,
+the four roots' accounts, keys and local state, and root 1's blocks:
+- **0** environment, helpers (`mask` and the PASS/FAIL `lockcheck`), and branch and tool
+  checks. It runs from the PR branch.
+- **1** pre-flight: a byte-exact copy of the local state to
+  `$HOME/cloudguard-state-archive/wazuh-runtime-identity/` (mode 700), with serial, lineage,
+  resource count and SHA-256 recorded. The S3 key must return `404`.
+- **2** `terraform init -migrate-state`, the last command of its block (interactive)
+- **3** `lockcheck`
+- **4** the S3 object against the pre-flight record, then `plan -detailed-exitcode`. Exit
+  code 0 is the success check.
+- **5** move the local leftovers into the archive, with SHA-256
+- **6** rollback from the pre-flight copy. The S3 object is deleted only if this run created
+  it.
+- **7** record, push, CI, merge, only after step 4 passes
+
+**Checks run for this change** (by the agent, no AWS):
+- Every bash block in the new section parses (`bash -n`).
+- In WSL (bash 5.2, jq 1.7), the blocks ran against a throwaway fake repository, with `aws`,
+  `terraform` and `pgrep` stubbed and the real binaries unreachable. Three runs, all as
+  written:
+  - the happy path, steps 0–5
+  - a rollback after a failed plan, 6a–6e
+  - 16 negative cases: wrong branch, uncommitted change, a running Terraform, an existing
+    S3 key, wrong account, a repeated pre-flight, a changed local state, a changed lock file,
+    lineage, serial, count and encryption mismatches, 6d refusing a foreign object, and
+    masking
+- Not run: `terraform fmt`, `validate` and `plan` (excluded from this task), and tflint and
+  checkov (not installed). CI runs fmt, validate, tflint and checkov on the PR.
+
+**Assumptions to confirm during the run.**
+- After the copy, Terraform 1.17.2 empties the local `terraform.tfstate` and writes the
+  previous content to `terraform.tfstate.backup`. That's how Terraform's migration code
+  behaves; step 5 records what is actually there.
+- The local state has 5 resources at serial 6 (the 2026-11-22 record). Step 1 stops on any
+  other count.
+- The desktop's `.env.local` and `backend.lab.hcl` are the ones generated on 2026-12-07.
+- D-026 and the 2A.3 design (section 2) describe a per-root `backend.hcl`. Since 2A.4, roots
+  reuse the bootstrap's `backend.<account>.hcl` with a `key=` override instead. The
+  partial-configuration principle is the same. Neither document was changed.
+
+**Unchanged:** `README.md`, `AGENTS.md`, ROADMAP, DECISIONS and ARCHITECTURE. Nothing in them
+changes until the run. RUNBOOK step 7 lists the updates it needs.
+
+**Next.** After authorization and a fresh encrypted backup, the operator runs root 1 from the
+branch (RUNBOOK steps 0–7), records it there, then pushes and merges. Then
+`wazuh-artifacts`, `packer-build` and `wazuh-project`, one PR each.
 
 ### Phase 2A.7 SCP design accepted (2026-12-16)
 
@@ -1708,11 +1785,17 @@ AWS. See *Migration and retirement evidence* above.
 | `AmazonSSMManagedInstanceCore` attachment | [iam.tf](../terraform/wazuh-runtime-identity/iam.tf) |
 | Cross-account ECR-pull / S3-read inline policies, ARNs built deterministically from `var.security_account_id` + the naming convention shared with `terraform/wazuh-artifacts/` (not a live output — see D-018) | [iam.tf](../terraform/wazuh-runtime-identity/iam.tf) |
 | Required `security_account_id` variable (12-digit-validated, non-secret) | [variables.tf](../terraform/wazuh-runtime-identity/variables.tf) |
+| Account guard: required `expected_account_id` (Lab, 12-digit-validated) and the provider's `allowed_account_ids`. Terraform `>= 1.10`, `hashicorp/aws ~> 6.57.0`, no `default_tags` (2026-12-16) | [variables.tf](../terraform/wazuh-runtime-identity/variables.tf), [providers.tf](../terraform/wazuh-runtime-identity/providers.tf) |
+| `prevent_destroy` on the role and the instance profile, not on the attachment or the inline policies (2026-12-16) | [iam.tf](../terraform/wazuh-runtime-identity/iam.tf) |
+| Partial S3 backend (D-026), key `wazuh-runtime-identity/terraform.tfstate`, and the root README (2026-12-16). **The migration is prepared, not yet run.** | [backend.tf](../terraform/wazuh-runtime-identity/backend.tf), [README.md](../terraform/wazuh-runtime-identity/README.md) |
 | Outputs: `wazuh_runtime_role_arn`, `wazuh_runtime_role_name`, `wazuh_runtime_instance_profile_name` | [outputs.tf](../terraform/wazuh-runtime-identity/outputs.tf) |
 
 The five IAM resources are live in **Lab** (`<LAB_ACCOUNT_ID>`) and are tracked by the
 local `default` workspace. The identity persists across redeployments of
-`terraform/wazuh-project/`. See the validation record for its verified outputs.
+`terraform/wazuh-project/`. See the validation record for its verified outputs. The local
+state stays authoritative until the operator runs the
+[state migration](RUNBOOK.md#root-1--terraformwazuh-runtime-identity-lab) from
+`feat/2a3-migrate-wazuh-runtime-identity`.
 
 ### Wazuh runtime — `terraform/wazuh-project/` (Lab account) — **VALIDATED AND TORN DOWN**
 
@@ -1945,7 +2028,7 @@ confirmed that all images and objects survived. Whether to prune older versions 
 | SCP Region policy for NonProduction and Production: the `us-east-1` workload needs ([2A.7 Q3](designs/2A7-scp-baseline.md#9-architect-decisions-2026-12-16), deferred; the architect leans toward a Production `us-east-1` allowance for CloudFront-tied services and SprintOps moving to `us-east-2`). Q1–Q2 and Q4–Q10 were decided on 2026-12-16 (D-029 Accepted). | 2A.8 and the Phase 5 website design |
 | Workforce access and recovery, RCP scope, IAM boundaries (including for permission sets) and deployment trust | 2A.9–2A.13 |
 | Keep or delete the stopped `app-logging` trail's 0.6 MB of 2024 logs, then retire its KMS key (about $1/month) and log group | 2A.4 follow-up (D-025, [runbook step 6](RUNBOOK.md#step-6--retire-the-stopped-app-logging-trail-design-only)), separately authorized. The new organization trail is verified, so this is unblocked. The [inventory](#management-workload-inventory-2026-12-07) has the facts. |
-| Authorize each Phase 1 state migration (one root at a time) and the recovery drill | 2A.3 follow-up. The D-026 backends are live in Security, Lab, and Management (2026-12-07). Each migration needs separate authorization. The four Phase 1 roots stay on local state until then. |
+| Authorize each Phase 1 state migration (one root at a time) and the recovery drill | 2A.3 follow-up. The D-026 backends are live in Security, Lab, and Management (2026-12-07). Each migration needs separate authorization. The four Phase 1 roots stay on local state until then. Root 1 (`wazuh-runtime-identity`) is ready to run: code and [procedure](RUNBOOK.md#phase-1-state-migration) on `feat/2a3-migrate-wazuh-runtime-identity` (2026-12-16). |
 | Packer execution role breadth: EC2 actions and image or snapshot attribute permissions on all resources | 2A.3 design of tag conditions and snapshot block-public-access (image block-public-access is already on). See D-013. Code and settings changes need separate authorization. |
 | Cost alert thresholds and allocation tags, approved cost envelope, preventive SCPs | 2A.14 and 2B. Charter amounts are provisional. The operator reads the billing baseline in the Billing console. |
 | Service enrollment and regional scope, central log access, encryption and retention | 2B design |
@@ -1968,10 +2051,22 @@ authorized**, following the
      `required_version`, and `prevent_destroy` (for `wazuh-project` also the empty default
      security group), from the [design](designs/2A3-iac-safety-baseline.md) and the
      [checkov triage](designs/checkov-baseline.md). Its plan must show no resource changes.
-   - Then generate `backend.hcl`, run `terraform init -migrate-state`, and keep the local
-     copy until the check below passes.
+   - Then, after authorization, the operator follows
+     [RUNBOOK, Phase 1 state migration](RUNBOOK.md#phase-1-state-migration). That's a
+     pre-flight copy, then `terraform init -migrate-state` with the account's
+     `backend.<account>.hcl` and a `key=` override, then `lockcheck` and the checks. The local
+     copy is kept in an archive outside the repository and never deleted.
 3. **Success check:** `terraform plan` for that root shows no changes.
 4. The empty Management `default` state of `packer-build` is archived, not migrated.
+
+**Status (2026-12-16).**
+- **Root 1, `wazuh-runtime-identity`: prepared, not yet run.** The code and procedure are on
+  `feat/2a3-migrate-wazuh-runtime-identity`, one local commit, not pushed
+  ([record](#phase-1-state-migration-root-1-prepared-2026-12-16)).
+- Its run needs the operator's authorization and the fresh backup. The operator then records
+  it on the same branch, pushes, and merges after CI
+  ([RUNBOOK step 7](RUNBOOK.md#step-7--record-and-merge)).
+- Roots 2–4 are not started.
 
 **HCSEC-2026-64 freeze.** The migration needs no new Terraform or provider version, so the
 freeze allows it. Run `init` without `-upgrade`, against each root's committed
@@ -2118,9 +2213,12 @@ updated `README.md` and `docs/{PROJECT_CHARTER,ARCHITECTURE,CURRENT_STATE,ROADMA
 | [wazuh/](../wazuh/) | Reviewed image digests, single-node Compose configuration, offline generator wrapper, and runtime credential provisioner |
 | [terraform/packer-build/](../terraform/packer-build/) | Terraform root — **persistent Packer build infrastructure** (D-012). Applied **in Security** per the operator (originally Management). Do not destroy with the runtime |
 | [terraform/packer-build/packer-execution-role.tf](../terraform/packer-build/packer-execution-role.tf) | Packer execution role + least-privilege policy (PB-4 / D-013), incl. `ec2:ModifyImageAttribute` / `ec2:ModifySnapshotAttribute` (region-scoped) for the Lab AMI share (D-015) |
-| [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identity/) | Persistent Lab EC2 IAM role and instance profile (D-018). Applied and verified in Lab `default`. |
-| [terraform/wazuh-runtime-identity/iam.tf](../terraform/wazuh-runtime-identity/iam.tf) | `aws_iam_role.wazuh_ec2` + `aws_iam_instance_profile.wazuh_ec2` (moved from `wazuh-project/roles.tf`) + deterministic cross-account ECR/S3 policy built from `var.security_account_id` |
-| [terraform/wazuh-runtime-identity/variables.tf](../terraform/wazuh-runtime-identity/variables.tf) | Required `security_account_id` (12-digit-validated) |
+| [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identity/) | Persistent Lab EC2 IAM role and instance profile (D-018). Applied and verified in Lab `default`. State is local until the prepared migration to S3 runs. |
+| [terraform/wazuh-runtime-identity/README.md](../terraform/wazuh-runtime-identity/README.md) | **Added 2026-12-16.** Purpose, state, account guard, inputs, the five resources with their `prevent_destroy` choice, init and plan, rollback |
+| [terraform/wazuh-runtime-identity/backend.tf](../terraform/wazuh-runtime-identity/backend.tf) | **Added 2026-12-16.** Partial `backend "s3" {}` (D-026). Init reuses the Git-ignored `backend.lab.hcl` with a `key=` override |
+| [terraform/wazuh-runtime-identity/providers.tf](../terraform/wazuh-runtime-identity/providers.tf) | **Changed 2026-12-16:** `required_version >= 1.10`, `allowed_account_ids = [var.expected_account_id]` |
+| [terraform/wazuh-runtime-identity/iam.tf](../terraform/wazuh-runtime-identity/iam.tf) | `aws_iam_role.wazuh_ec2` + `aws_iam_instance_profile.wazuh_ec2` (moved from `wazuh-project/roles.tf`) + deterministic cross-account ECR/S3 policy built from `var.security_account_id`. **Changed 2026-12-16:** `prevent_destroy` on the role and the profile |
+| [terraform/wazuh-runtime-identity/variables.tf](../terraform/wazuh-runtime-identity/variables.tf) | Required `security_account_id` (12-digit-validated). **Added 2026-12-16:** required `expected_account_id` (Lab) |
 | [terraform/wazuh-runtime-identity/outputs.tf](../terraform/wazuh-runtime-identity/outputs.tf) | `wazuh_runtime_role_arn` (→ `wazuh-artifacts`), `wazuh_runtime_instance_profile_name` (→ `wazuh-project`) |
 | [terraform/wazuh-artifacts/](../terraform/wazuh-artifacts/) | Persistent Security ECR, S3, and cross-account grants (D-016/D-018). Applied and verified in Security `default`. |
 | [terraform/wazuh-artifacts/variables.tf](../terraform/wazuh-artifacts/variables.tf) | **Changed 2026-09-16 (D-018):** `lab_runtime_role_arn` is now **required** (was optional/default-`null` under D-017) |
