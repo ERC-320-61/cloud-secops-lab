@@ -1012,6 +1012,12 @@ repositories and bucket contain the verified B2/B3 artifacts.
   - Operators must keep `backend.hcl` and `backend.*.hcl` files out of Git (`.gitignore`).
   - Bootstrapped in Security, Lab and Management on 2026-12-07; see
     [CURRENT_STATE](CURRENT_STATE.md#d-026-state-backends-bootstrapped-2026-12-07).
+  - Phase 1 root 1, `wazuh-runtime-identity` (Lab), migrated on 2026-12-17 (UTC), with a
+    no-change plan; see
+    [CURRENT_STATE](CURRENT_STATE.md#phase-1-state-migration-root-1-migrated-and-verified-2026-12-17).
+    Terraform 1.17.2 gave the S3 copy a new lineage at serial 1. The migration check is
+    therefore content identity with the retained copy, not lineage
+    ([RUNBOOK](RUNBOOK.md#phase-1-state-migration)). The decision is unchanged.
 
 ---
 

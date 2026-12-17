@@ -9,6 +9,11 @@
 # aws_iam_role.wazuh_ec2 is the ONLY place this role is created — do not
 # duplicate it in terraform/wazuh-project/, which consumes it by name/ARN via
 # explicit variables instead.
+#
+# prevent_destroy (2A.3 design, section 3) guards only the role and the
+# instance profile, the two resources other roots depend on. The SSM
+# attachment and the two inline policies are rebuilt from this code and stay
+# changeable. README.md gives the reason per resource.
 ############################################################
 
 locals {
@@ -57,6 +62,13 @@ resource "aws_iam_role" "wazuh_ec2" {
     Name    = "${var.project_name}-wazuh-ec2-role"
     Project = var.project_name
   }
+
+  # Security's ECR repository policies and S3 bucket policy grant this role by
+  # ARN (terraform/wazuh-artifacts/, D-018). A recreated role, even with the
+  # same name, gets a new unique ID and loses those grants.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 
@@ -68,6 +80,13 @@ resource "aws_iam_role" "wazuh_ec2" {
 resource "aws_iam_instance_profile" "wazuh_ec2" {
   name = "${var.project_name}-wazuh-ec2-profile"
   role = aws_iam_role.wazuh_ec2.name
+
+  # terraform/wazuh-project/ launches the runtime with this profile by name.
+  # Destroying or replacing it breaks the next runtime deploy, and the
+  # credentials of a running instance.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 
