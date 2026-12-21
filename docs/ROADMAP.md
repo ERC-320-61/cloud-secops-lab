@@ -222,11 +222,16 @@ backup is verified, the backend design and live backends are in place, and CI is
 - [ ] Phase 1 state migration, one root at a time. **Root 1, `wazuh-runtime-identity`
   (Lab): migrated and verified on 2026-12-17 (UTC)**
   ([record](CURRENT_STATE.md#phase-1-state-migration-root-1-migrated-and-verified-2026-12-17)).
-  Next: `wazuh-artifacts`, then `packer-build`, then `wazuh-project`.
+  **Root 2 is `wazuh-project` (Lab)**, moved up by the architect on 2026-12-21 so that both
+  Lab roots migrate first. Its code PR is prepared and not yet run
+  ([record](CURRENT_STATE.md#phase-1-state-migration-root-2-prepared-2026-12-21)). Then
+  `wazuh-artifacts`, then `packer-build`.
 - [ ] The Phase 1 code changes: provider account guards, `prevent_destroy`, and the empty
   default security group for `packer-build`
   ([checkov triage](designs/checkov-baseline.md)). Done for `wazuh-runtime-identity`
-  (2026-12-16); each other root's changes come with its migration PR.
+  (2026-12-16). Prepared for `wazuh-project` (2026-12-21): the account guard only, because
+  the disposable runtime gets no `prevent_destroy`. Its empty default security group (triage
+  #17) is an open decision. Each other root's changes come with its migration PR.
 - [ ] The Packer execution role tag conditions and their test build.
 - [ ] The account settings in Management, Security, and Lab.
 - [ ] The recovery drill on Lab `wazuh-project`.
