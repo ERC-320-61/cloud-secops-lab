@@ -1962,9 +1962,13 @@ Then update the 2A.6 row in [ROADMAP.md](ROADMAP.md) and the Snapshot.
 2026-12-17 (UTC)**
 ([record](CURRENT_STATE.md#phase-1-state-migration-root-1-migrated-and-verified-2026-12-17)).
 Its run showed that Terraform gives the S3 copy a new lineage, so steps 4a and 6d now check
-the state's content, not its lineage. Root 2, `terraform/wazuh-project` (Lab), is **prepared
-(PR), not yet run** ([blocks](#root-2--terraformwazuh-project-lab)). The other two roots
-follow, one PR each. This is a 2A.3 follow-up.
+the state's content, not its lineage. Root 2, `terraform/wazuh-project` (Lab), was **migrated
+and verified on 2026-12-21 (UTC)**
+([record](CURRENT_STATE.md#phase-1-state-migration-root-2-migrated-and-verified-2026-12-21),
+[blocks](#root-2--terraformwazuh-project-lab)). Its state was empty, so Terraform copied
+nothing and the S3 key has no object yet. Its run showed that bash history expansion can
+break a pasted block, so every step 0a now starts with `set +H`. Roots 3 and 4 follow, one
+PR each, run in the same session after one fresh backup. This is a 2A.3 follow-up.
 [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends) is the decision, and the
 [2A.3 design, section 6](designs/2A3-iac-safety-baseline.md#6-state-migration-and-recovery-drill)
 is the plan.
@@ -1978,9 +1982,11 @@ is the plan.
 Order: **1** `wazuh-runtime-identity` (Lab) → **2** `wazuh-project` (Lab) → **3**
 `wazuh-artifacts` (Security) → **4** `packer-build` (Security). The architect moved
 `wazuh-project` from fourth to second on 2026-12-21, ahead of the order in the 2A.3 design,
-section 6. With both Lab roots on S3, the 2A.7 apply's precondition that the Lab Phase 1
-roots are migrated is met. The recovery drill on `wazuh-project` becomes possible once root 2
-is on S3. It is a separately authorized follow-up.
+section 6. Both Lab roots are on S3 since 2026-12-21, so the 2A.7 apply's precondition that
+the Lab Phase 1 roots are migrated is met. Next are root 3 `wazuh-artifacts` and root 4
+`packer-build` (Security), both in one session after one fresh backup. The recovery drill on
+`wazuh-project`, possible now that root 2 is on S3, is the next follow-up, separately
+authorized.
 
 ### Per-root procedure
 
@@ -2002,7 +2008,7 @@ changed resource arguments. The lock file doesn't change.
 
 | Step | What | Pass |
 | --- | --- | --- |
-| 0 | Environment, helpers, branch and tool checks | `OK` |
+| 0 | Environment (its first line is `set +H`), helpers, branch and tool checks | `OK` |
 | 1 | Pre-flight: a byte-exact copy of the local state into an archive outside the repository (mode 700). Record serial, lineage, resource count and SHA-256. The S3 key must not exist. | `404` |
 | 2 | `terraform init -migrate-state` with the account's `backend.<account>.hcl` and a `key=` override | `Successfully configured the backend "s3"!` |
 | 3 | `lockcheck` | `lockcheck PASS` |
@@ -2011,18 +2017,42 @@ changed resource arguments. The lock file doesn't change.
 | 6 | Rollback, only if step 3 or 4 fails | a plan with exit code `0` on the restored local state |
 | 7 | Record, push, CI, merge. Merge only after step 4 passes. | |
 
-**Prerequisite, before step 1:** a **fresh encrypted off-machine backup** of every Phase 1
-state, made after the root's last state change (D-026, the operator's gpg procedure of
-2026-12-06/07). Record its date, never its location.
+**Step 0a starts with `set +H`,** which turns off bash history expansion: with it on, any `!`
+in a pasted block can make bash silently drop the block's first lines, `set -euo pipefail`
+included, and run the rest at the top level.
 
-| Root | Account and profile | Backend file in `terraform/bootstrap/state-backend/` | Key | Local state today |
-| --- | --- | --- | --- | --- |
+**Prerequisite, before step 1:** a **fresh encrypted off-machine backup**, made after the
+root's last state change, with the operator's gpg procedure (D-026, first used 2026-12-06/07).
+It must hold:
+- every state file and state backup under `terraform/`, selected with `-name '*.tfstate*'`.
+  The pattern used for the 2026-12-21 backup missed
+  `terraform/packer-build/terraform.tfstate.pre-management-retirement.backup`.
+- `~/cloudguard-state-archive`, which holds the archives of the roots already migrated
+
+This block lists what the backup must contain. It changes nothing and calls no AWS.
+
+```bash
+( set -euo pipefail
+  find terraform -type f -name '*.tfstate*' | sort
+  find "$HOME/cloudguard-state-archive" -type f | sort
+)
+```
+
+- **Verify** the backup by decrypting and listing it. Every file the block lists must be in
+  the listing.
+- **A gpg-agent pinentry timeout cancels the backup.** If the passphrase prompt times out,
+  gpg writes nothing usable. Run the whole backup again, then verify it again.
+- **The passphrase** is kept in the operator's OneDrive Personal Vault. The backups are
+  stored separately from it (USB). Never record the passphrase itself.
+- **Record** the backup's file name and date, its verification, and whether its off-machine
+  copy is done. Record nothing more about where the copies are kept.
+
 | # | Root | Account and profile | Backend file in `terraform/bootstrap/state-backend/` | Key | Local state today |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `terraform/wazuh-runtime-identity` | Lab, `lab-admin` | `backend.lab.hcl` | `wazuh-runtime-identity/terraform.tfstate` | **Migrated 2026-12-17 (UTC).** It was `terraform.tfstate`, `default` workspace, 5 resources. [Blocks below.](#root-1--terraformwazuh-runtime-identity-lab) |
-| 2 | `terraform/wazuh-project` | Lab, `lab-admin` | `backend.lab.hcl` | `wazuh-project/terraform.tfstate` | **Prepared (PR), not yet run.** `terraform.tfstate`, `default`, 0 resources and 0 outputs since the 2026-12-03 teardown. Also `terraform.tfstate.backup`, the pre-teardown state, which step 1 archives too. Its success check has no plan. [Blocks below.](#root-2--terraformwazuh-project-lab) |
-| 3 | `terraform/wazuh-artifacts` | Security, `security-admin` | `backend.security.hcl` | `wazuh-artifacts/terraform.tfstate` | `terraform.tfstate`, `default`, 10 resources |
-| 4 | `terraform/packer-build` | Security, `security-admin` | `backend.security.hcl` | `packer-build/terraform.tfstate` | `terraform.tfstate.d/security/terraform.tfstate` (workspace `security`), 12 resources. D-026 moves it to the plain key and archives the empty Management `default` state without migrating it. Its PR adds both steps. |
+| 2 | `terraform/wazuh-project` | Lab, `lab-admin` | `backend.lab.hcl` | `wazuh-project/terraform.tfstate` | **Migrated 2026-12-21 (UTC).** It was `terraform.tfstate`, `default`, serial 28, 0 resources and 0 outputs, plus `terraform.tfstate.backup`, the 2026-12-03 pre-teardown state. Both are archived. Terraform copied nothing, so the key has no object yet. The success check was step 4b, with no plan. [Blocks below.](#root-2--terraformwazuh-project-lab) |
+| 3 | `terraform/wazuh-artifacts` | Security, `security-admin` | `backend.security.hcl` | `wazuh-artifacts/terraform.tfstate` | **Next**, with root 4 in the same session, after one fresh backup. `terraform.tfstate`, `default`, 10 resources |
+| 4 | `terraform/packer-build` | Security, `security-admin` | `backend.security.hcl` | `packer-build/terraform.tfstate` | `terraform.tfstate.d/security/terraform.tfstate` (workspace `security`), 12 resources. D-026 moves it to the plain key and archives the empty Management `default` state without migrating it. Its PR adds both steps. The root also holds `terraform.tfstate.pre-management-retirement.backup`, which the backup must include. |
 
 **What `init -migrate-state` does to the local files.** After the copy, Terraform empties the
 local `terraform.tfstate` (0 bytes) and writes the previous content to
@@ -2030,8 +2060,9 @@ local `terraform.tfstate` (0 bytes) and writes the previous content to
 pre-migration copy, but nothing guarantees that. Step 1 keeps a byte-exact copy, and the
 rollback restores from it. Step 5 records what is actually left. Keep the root's
 `.terraform/` directory: it holds the backend setting that steps 4 and 6 read. A local state
-with no resources and no outputs (root 2) is a different case: Terraform is expected to copy
-nothing and leave the local files alone ([root 2](#root-2--terraformwazuh-project-lab)).
+with no resources and no outputs (root 2) is a different case: Terraform copies nothing and
+leaves the local files alone, as root 2's run showed on 2026-12-21
+([root 2](#root-2--terraformwazuh-project-lab)).
 
 **What it does to the S3 copy: a new lineage.** Terraform 1.17.2 copies the resources and
 outputs, but the S3 state starts a **new lineage at serial 1** (observed 2026-12-17, root 1).
@@ -2066,9 +2097,12 @@ the previous one ended without an error.**
 **0a. Environment.** No subshell: later blocks need these values. In a new shell, run 0a and
 0b again. The block clears `TF_VAR_*`, the Terraform settings that could redirect a command
 (`TF_WORKSPACE`, `TF_DATA_DIR`, `TF_CLI_ARGS*`), and any AWS profile or credential, then
-loads `.env.local`. `ARCHIVE` is outside the repository. Step 1 creates it.
+loads `.env.local`. `ARCHIVE` is outside the repository. Step 1 creates it. Its first line,
+`set +H`, turns off bash history expansion: with it on, any `!` in a pasted block can make
+bash silently drop the block's first lines, `set -euo pipefail` included.
 
 ```bash
+set +H   # turn off history expansion (see above)
 for v in $(compgen -v TF_VAR_) $(compgen -v TF_CLI_ARGS); do unset "$v"; done
 unset TF_WORKSPACE TF_DATA_DIR AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 set -a; . ./.env.local; set +a
@@ -2547,7 +2581,8 @@ This root's state is empty, which changes five things compared with root 1:
   and 6a restores both.
 - **Terraform is expected to copy nothing.** When Terraform first configures a backend, it
   skips a local state that has no resources and no outputs. So: no prompt, no S3 object, and
-  the local files stay as they are. If it copies the state anyway, it writes an empty S3
+  the local files stay as they are. The 2026-12-21 run confirmed it (`POST_OBJECT=absent`).
+  If it copies the state anyway, it writes an empty S3
   object, empties `terraform.tfstate` and overwrites `.backup`, as in root 1. Steps 2 to 6
   accept either outcome. 4a records which one happened: `POST_OBJECT=absent` or
   `POST_OBJECT=present` in `postmigration.env`.
@@ -2570,9 +2605,13 @@ The recovery drill isn't part of this procedure. It is a separately authorized f
 **0a. Environment.** Root 1's 0a with this root's values. No subshell: later blocks need
 them. In a new shell, run 0a and 0b again. The block clears `TF_VAR_*`, `TF_WORKSPACE`,
 `TF_DATA_DIR`, `TF_CLI_ARGS*` and any AWS profile or credential, then loads `.env.local`.
-This root needs no `TF_VAR_*`, because nothing here plans.
+This root needs no `TF_VAR_*`, because nothing here plans. Its first line, `set +H`, turns
+off bash history expansion: with it on, any `!` in a pasted block can make bash silently drop
+the block's first lines, `set -euo pipefail` included. In the 2026-12-21 run, the `!` in
+4b's `No state file was found!` did that and printed a false `4b PASS`.
 
 ```bash
+set +H   # turn off history expansion (see above)
 for v in $(compgen -v TF_VAR_) $(compgen -v TF_CLI_ARGS); do unset "$v"; done
 unset TF_WORKSPACE TF_DATA_DIR AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 set -a; . ./.env.local; set +a
@@ -2661,8 +2700,8 @@ emptystate() {
 #### Root 2 step 1 — Pre-flight
 
 **Before this step:** the fresh encrypted off-machine backup (the
-[prerequisite](#per-root-procedure)). It now also covers root 1's archive,
-`$HOME/cloudguard-state-archive/wazuh-runtime-identity`.
+[prerequisite](#per-root-procedure)), which includes `~/cloudguard-state-archive` and so
+root 1's archive, `$HOME/cloudguard-state-archive/wazuh-runtime-identity`.
 
 The block:
 - stops if a `terraform` process is running, if the root has a workspace directory, if
@@ -3132,9 +3171,9 @@ Only after step 4 passed and step 5 ran:
 
 The recovery drill
 ([2A.3 design, section 6, step 4](designs/2A3-iac-safety-baseline.md#6-state-migration-and-recovery-drill))
-becomes possible once this root is on S3. It is the next follow-up, separately authorized,
-and not part of this procedure. With `POST_OBJECT=absent`, no state version exists yet, so
-the drill has to write the first one itself.
+is possible now that this root is on S3 (2026-12-21). It is the next follow-up, separately
+authorized, and not part of this procedure. The run recorded `POST_OBJECT=absent`: no state
+version exists yet, so the drill has to write the first one itself.
 
 ---
 
@@ -3574,9 +3613,10 @@ Notes:
   `var.wazuh_ecr_registry` / `var.wazuh_artifact_bucket_name` (from `terraform/wazuh-artifacts/`)
   also have **no defaults** (D-017/D-018) — this root cannot be applied without them; none
   are guessed.
-- State: the local `terraform.tfstate` until this root's
-  [Phase 1 state migration](#root-2--terraformwazuh-project-lab) runs. After it, the Lab S3
-  bucket, key `wazuh-project/terraform.tfstate`. A new checkout initializes with the
+- State: the Lab S3 bucket, key `wazuh-project/terraform.tfstate`, since this root's
+  [Phase 1 state migration](#root-2--terraformwazuh-project-lab) on 2026-12-21. The key has
+  no object until the first state write, which is the next apply or the recovery drill. The
+  former local files are archived outside the repository. A new checkout initializes with the
   [root README](../terraform/wazuh-project/README.md). Do not delete `.terraform/` or any
   state file between plan and destroy. Do not switch this root's Terraform workspace.
 - `TF_VAR_expected_account_id` (Lab, from `.env.local`) is required. The provider refuses

@@ -13,8 +13,8 @@ organization CloudTrail trail are now decided (2A.2:
 ([D-026](docs/DECISIONS.md#d-026--per-account-terraform-state-backends)) are live in Security,
 Lab, and Management, and baseline CI is required on `main`. The
 [guard and account-settings design](docs/designs/2A3-iac-safety-baseline.md) and the Phase 1
-state migration remain as separately authorized follow-ups. The first of the four Phase 1
-roots, `wazuh-runtime-identity`, moved to S3 on 2026-12-17 (UTC). **2A.4 is complete:** the minimal
+state migration remain as separately authorized follow-ups. Both Lab Phase 1 roots are on
+S3: `wazuh-runtime-identity` since 2026-12-17 and `wazuh-project` since 2026-12-21 (UTC). **2A.4 is complete:** the minimal
 organization CloudTrail trail has been logging to a Security log bucket since December 8,
 2026, with delivery, digest validation, and deny tests verified. **2A.5 is complete:** since
 December 8, 2026, Security sits in the Security OU and Lab in the Sandbox OU, Management stays

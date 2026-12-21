@@ -1018,6 +1018,12 @@ repositories and bucket contain the verified B2/B3 artifacts.
     Terraform 1.17.2 gave the S3 copy a new lineage at serial 1. The migration check is
     therefore content identity with the retained copy, not lineage
     ([RUNBOOK](RUNBOOK.md#phase-1-state-migration)). The decision is unchanged.
+  - Phase 1 root 2, `wazuh-project` (Lab), migrated on 2026-12-21 (UTC); see
+    [CURRENT_STATE](CURRENT_STATE.md#phase-1-state-migration-root-2-migrated-and-verified-2026-12-21).
+    Its state was empty, so Terraform copied nothing and the key has no object yet. The
+    success check was the empty-state check (RUNBOOK root 2 step 4b), not a no-change plan.
+    The recovery drill on this root has to write the first state version itself. The
+    decision is unchanged.
 
 ---
 

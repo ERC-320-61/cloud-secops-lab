@@ -14,11 +14,13 @@ inputs:
 
 > **Status.** Deployed, validated and destroyed on 2026-12-03: 13 resources, `default`
 > workspace ([teardown record](../../docs/CURRENT_STATE.md#december-3-lab-runtime-teardown-results)).
-> The local state has held 0 resources and 0 outputs since then. **Migration to the D-026 S3
-> backend: prepared, not yet run**
-> ([procedure](../../docs/RUNBOOK.md#root-2--terraformwazuh-project-lab)). Until that run,
-> the state is still the local `terraform.tfstate`. Each deploy and each destroy is a
-> separately authorized operator task.
+> The local state held 0 resources and 0 outputs from then on. **Migrated to the D-026 S3
+> backend on 2026-12-21 (UTC)** and verified with the empty-state check, step 4b
+> ([procedure](../../docs/RUNBOOK.md#root-2--terraformwazuh-project-lab),
+> [record](../../docs/CURRENT_STATE.md#phase-1-state-migration-root-2-migrated-and-verified-2026-12-21)).
+> Terraform copied nothing, so the S3 key has no object yet. The former local files are
+> archived outside the repository. Each deploy and each destroy is a separately authorized
+> operator task.
 
 ## Lifecycle and state
 
@@ -27,7 +29,7 @@ inputs:
 | Account | Lab, with the `lab-admin` profile (`AdministratorAccess`) |
 | Lifecycle | **Disposable** ([D-006](../../docs/DECISIONS.md#d-006--temporary-environment-lifecycle), D-021): deploy → test → validate → document → destroy. **No resource here has `prevent_destroy`, on purpose.** A guard would block the `terraform destroy` that ends every cycle ([2A.3 design, section 3](../../docs/designs/2A3-iac-safety-baseline.md#3-prevent_destroy-on-persistent-resources)). The persistent resources the runtime uses belong to other roots, so this root's destroy never touches them. |
 | State | Lab's `cloudguard-tfstate-<ACCOUNT_ID>` bucket, key `wazuh-project/terraform.tfstate` (D-026), with S3 native locking. `init` reuses `terraform/bootstrap/state-backend/backend.lab.hcl` with a `key=` override. Workspaces aren't used: the account guard selects the account. |
-| State object | **May not exist.** The local state is empty, and Terraform doesn't copy an empty local state when it first configures a backend. So the migration is expected to write no object: the first one appears with the first state write, which is the next deploy or the recovery drill. Terraform reads a missing object as "no state". The migration record says which case happened. |
+| State object | **None yet (2026-12-21).** The local state was empty, and Terraform doesn't copy an empty local state when it first configures a backend. The migration wrote no object (`POST_OBJECT=absent`), and the key has no version history. The first object appears with the first state write, which is the next deploy or the recovery drill. Terraform reads a missing object as "no state". |
 | Order | Third of the three (D-018): `terraform/wazuh-runtime-identity/`, then `terraform/wazuh-artifacts/`, then this root. |
 | Provider lock | `.terraform.lock.hcl` is committed: `hashicorp/aws` 6.57.1. It is one of the four Phase 1 lock files that the runbook's `lockcheck` uses as its reference set (HCSEC-2026-64 freeze). |
 
