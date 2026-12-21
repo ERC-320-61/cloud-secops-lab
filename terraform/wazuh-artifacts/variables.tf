@@ -52,3 +52,20 @@ variable "lab_runtime_role_arn" {
     error_message = "lab_runtime_role_arn must be a valid IAM role ARN of the form arn:aws:iam::<12-digit-account-id>:role/<role-name>."
   }
 }
+
+
+############################################################
+# Account guard (D-026 / 2A.3): Security account only. This is the account
+# the root RUNS in; lab_runtime_role_arn above names the Lab role it GRANTS to.
+# Supply TF_VAR_expected_account_id="$CLOUDGUARD_SECURITY_ACCOUNT_ID".
+############################################################
+
+variable "expected_account_id" {
+  description = "12-digit Security account ID. The provider refuses to run in any other account. Required, no default."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
+  }
+}

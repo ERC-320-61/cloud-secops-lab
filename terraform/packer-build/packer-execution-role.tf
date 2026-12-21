@@ -62,6 +62,11 @@ resource "aws_iam_role" "packer_execution" {
   tags = merge(local.common_tags, {
     Name = "${var.project_name}-packer-execution-role"
   })
+
+  # The identity every packer build assumes (D-013). See README.md.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 

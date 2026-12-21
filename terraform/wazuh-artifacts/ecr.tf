@@ -37,6 +37,11 @@ resource "aws_ecr_repository" "wazuh" {
   tags = merge(local.common_tags, {
     Name = "${var.project_name}/${each.value}"
   })
+
+  # Lab pulls the reviewed image digests from these repositories (README.md).
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 

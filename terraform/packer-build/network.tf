@@ -43,6 +43,11 @@ resource "aws_vpc" "build" {
   tags = merge(local.common_tags, {
     Name = local.name_vpc
   })
+
+  # The build network anchor (D-012). Replacing it replaces everything in it (README.md).
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 
@@ -64,6 +69,11 @@ resource "aws_subnet" "build" {
   tags = merge(local.common_tags, {
     Name = local.name_subnet
   })
+
+  # Packer launches every builder into this subnet by its Name tag (README.md).
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 

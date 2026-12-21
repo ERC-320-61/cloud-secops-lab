@@ -1967,15 +1967,20 @@ and verified on 2026-12-21 (UTC)**
 ([record](CURRENT_STATE.md#phase-1-state-migration-root-2-migrated-and-verified-2026-12-21),
 [blocks](#root-2--terraformwazuh-project-lab)). Its state was empty, so Terraform copied
 nothing and the S3 key has no object yet. Its run showed that bash history expansion can
-break a pasted block, so every step 0a now starts with `set +H`. Roots 3 and 4 follow, one
-PR each, run in the same session after one fresh backup. This is a 2A.3 follow-up.
+break a pasted block, so every step 0a now starts with `set +H`. Roots 3 and 4,
+`terraform/wazuh-artifacts` and `terraform/packer-build` (Security), are **prepared (PR), not
+yet run**: one PR and one session for both
+([blocks](#roots-3-and-4--the-security-roots-one-pr-and-one-session)). Root 4 first promotes
+its `security` workspace state to the default workspace. This is a 2A.3 follow-up.
 [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends) is the decision, and the
 [2A.3 design, section 6](designs/2A3-iac-safety-baseline.md#6-state-migration-and-recovery-drill)
 is the plan.
 - **Each root's run needs its own explicit operator authorization.** It writes state to S3
   or configures the S3 backend. It creates, changes or destroys no AWS resource.
 - Success for a root: `terraform plan` on the S3 backend shows **no changes**. Root 2's state
-  is empty, so it has its own success check ([its step 4b](#root-2-step-4--verify)).
+  is empty, so it has its own success check ([its step 4b](#root-2-step-4--verify)). Root
+  4's plan runs in the default workspace, with no `TF_WORKSPACE`
+  ([its step 4b](#root-4-step-4--verify)).
 - The HCSEC-2026-64 freeze allows it: no new Terraform or provider version. `init` runs
   without `-upgrade`, against the committed lock file, and `lockcheck` must print `PASS`.
 
@@ -1984,13 +1989,13 @@ Order: **1** `wazuh-runtime-identity` (Lab) → **2** `wazuh-project` (Lab) → 
 `wazuh-project` from fourth to second on 2026-12-21, ahead of the order in the 2A.3 design,
 section 6. Both Lab roots are on S3 since 2026-12-21, so the 2A.7 apply's precondition that
 the Lab Phase 1 roots are migrated is met. Next are root 3 `wazuh-artifacts` and root 4
-`packer-build` (Security), both in one session after one fresh backup. The recovery drill on
-`wazuh-project`, possible now that root 2 is on S3, is the next follow-up, separately
-authorized.
+`packer-build` (Security): one PR and one session after one fresh backup (2026-12-21). After
+they merge, the desktop decommission checklist in CURRENT_STATE follows. The recovery drill on
+`wazuh-project`, possible now that root 2 is on S3, is a separately authorized follow-up.
 
 ### Per-root procedure
 
-**First, a code PR (no AWS), one per root.** It adds:
+**First, a code PR (no AWS), one per root.** Roots 3 and 4 share one (2026-12-21). It adds:
 - `backend.tf` with `backend "s3" {}`
 - `required_version = ">= 1.10"` for S3 native locking. The `hashicorp/aws ~> 6.57.0`
   constraint stays.
@@ -2022,8 +2027,8 @@ in a pasted block can make bash silently drop the block's first lines, `set -euo
 included, and run the rest at the top level.
 
 **Prerequisite, before step 1:** a **fresh encrypted off-machine backup**, made after the
-root's last state change, with the operator's gpg procedure (D-026, first used 2026-12-06/07).
-It must hold:
+root's last state change, with the operator's gpg procedure (D-026). One backup covers a
+session, so roots 3 and 4 share one. It must hold:
 - every state file and state backup under `terraform/`, selected with `-name '*.tfstate*'`.
   The pattern used for the 2026-12-21 backup missed
   `terraform/packer-build/terraform.tfstate.pre-management-retirement.backup`.
@@ -2042,17 +2047,51 @@ This block lists what the backup must contain. It changes nothing and calls no A
   the listing.
 - **A gpg-agent pinentry timeout cancels the backup.** If the passphrase prompt times out,
   gpg writes nothing usable. Run the whole backup again, then verify it again.
-- **The passphrase** is kept in the operator's OneDrive Personal Vault. The backups are
-  stored separately from it (USB). Never record the passphrase itself.
-- **Record** the backup's file name and date, its verification, and whether its off-machine
-  copy is done. Record nothing more about where the copies are kept.
+- **The passphrase** is kept in the operator's OneDrive Personal Vault, apart from the
+  backups. Never record the passphrase itself, and never store it with a backup. The
+  2026-12-06 backup can't be decrypted: its passphrase wasn't retained. The 2026-12-17
+  backup is the baseline (decrypt verified on 2026-12-21).
+- **Upload** the verified backup to Security's state bucket, under `manual-backups/`
+  ([D-030](DECISIONS.md#d-030--encrypted-manual-state-backups-in-securitys-state-bucket)).
+  That is the off-machine copy. Set `BACKUP` to the verified file's path first. The block
+  refuses to overwrite an existing key. It uploads with `security-admin` and SSE-S3
+  (`AES256`), then streams the object back and compares its SHA-256 and size with the local
+  file's.
+- **Record** the backup's file name and date, its verification, and its upload: the key and
+  the first 8 hex digits of its SHA-256.
+
+```bash
+( set -euo pipefail
+  mask() { sed -E 's/[0-9]{8}([0-9]{4})/…\1/g'; }
+  export AWS_PROFILE=security-admin
+  test -s "${BACKUP:?set BACKUP to the verified .tar.gz.gpg file}"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  b="cloudguard-tfstate-${CLOUDGUARD_SECURITY_ACCOUNT_ID}"; k="manual-backups/${BACKUP##*/}"
+  if out="$(aws s3api head-object --bucket "$b" --key "$k" 2>&1)"; then
+    echo "STOP: $k already exists. Never overwrite a backup." >&2; exit 1
+  fi
+  [[ "$out" == *"(404)"* ]] || { echo "STOP: head-object: $(mask <<<"$out")" >&2; exit 1; }
+  sha="$(sha256sum "$BACKUP" | cut -d' ' -f1)"
+  aws s3 cp "$BACKUP" "s3://$b/$k" --sse AES256 --only-show-errors 2> >(mask >&2)
+  read -r sse size < <(aws s3api head-object --bucket "$b" --key "$k" \
+    --query '[ServerSideEncryption, ContentLength]' --output text 2> >(mask >&2))
+  remote="$(aws s3 cp "s3://$b/$k" - 2> >(mask >&2) | sha256sum | cut -d' ' -f1)"
+  echo "s3 $k: $sse, $size bytes; sha256 local ${sha:0:8}…, streamed back ${remote:0:8}…"
+  [ "$sse" = AES256 ] && [ "$size" -eq "$(stat -c %s "$BACKUP")" ] && [ "$remote" = "$sha" ] \
+    || { echo "STOP: the uploaded object doesn't match the local file. Don't record it." >&2; exit 1; }
+  echo "upload verified"
+)
+```
+
+To restore one, download it with `security-admin` (`aws s3 cp s3://<bucket>/manual-backups/<file> .`)
+and decrypt it with the passphrase from the vault.
 
 | # | Root | Account and profile | Backend file in `terraform/bootstrap/state-backend/` | Key | Local state today |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `terraform/wazuh-runtime-identity` | Lab, `lab-admin` | `backend.lab.hcl` | `wazuh-runtime-identity/terraform.tfstate` | **Migrated 2026-12-17 (UTC).** It was `terraform.tfstate`, `default` workspace, 5 resources. [Blocks below.](#root-1--terraformwazuh-runtime-identity-lab) |
 | 2 | `terraform/wazuh-project` | Lab, `lab-admin` | `backend.lab.hcl` | `wazuh-project/terraform.tfstate` | **Migrated 2026-12-21 (UTC).** It was `terraform.tfstate`, `default`, serial 28, 0 resources and 0 outputs, plus `terraform.tfstate.backup`, the 2026-12-03 pre-teardown state. Both are archived. Terraform copied nothing, so the key has no object yet. The success check was step 4b, with no plan. [Blocks below.](#root-2--terraformwazuh-project-lab) |
-| 3 | `terraform/wazuh-artifacts` | Security, `security-admin` | `backend.security.hcl` | `wazuh-artifacts/terraform.tfstate` | **Next**, with root 4 in the same session, after one fresh backup. `terraform.tfstate`, `default`, 10 resources |
-| 4 | `terraform/packer-build` | Security, `security-admin` | `backend.security.hcl` | `packer-build/terraform.tfstate` | `terraform.tfstate.d/security/terraform.tfstate` (workspace `security`), 12 resources. D-026 moves it to the plain key and archives the empty Management `default` state without migrating it. Its PR adds both steps. The root also holds `terraform.tfstate.pre-management-retirement.backup`, which the backup must include. |
+| 3 | `terraform/wazuh-artifacts` | Security, `security-admin` | `backend.security.hcl` | `wazuh-artifacts/terraform.tfstate` | **Prepared (PR, shared with root 4), not yet run.** `terraform.tfstate`, `default`, 10 managed resources. [Blocks below.](#root-3--terraformwazuh-artifacts-security) |
+| 4 | `terraform/packer-build` | Security, `security-admin` | `backend.security.hcl` | `packer-build/terraform.tfstate` | **Prepared (PR, shared with root 3), not yet run.** `terraform.tfstate.d/security/terraform.tfstate` (workspace `security`), 12 managed resources. The `default` workspace holds the empty Management state (serial 29), with `terraform.tfstate.backup` and `terraform.tfstate.pre-management-retirement.backup`. Step 1b promotes the `security` state to `default` and archives the Management files without migrating them (D-026). [Blocks below.](#root-4--terraformpacker-build-security) |
 
 **What `init -migrate-state` does to the local files.** After the copy, Terraform empties the
 local `terraform.tfstate` (0 bytes) and writes the previous content to
@@ -3175,6 +3214,1139 @@ is possible now that this root is on S3 (2026-12-21). It is the next follow-up, 
 authorized, and not part of this procedure. The run recorded `POST_OBJECT=absent`: no state
 version exists yet, so the drill has to write the first one itself.
 
+### Roots 3 and 4 — the Security roots, one PR and one session
+
+`terraform/wazuh-artifacts` (root 3) and `terraform/packer-build` (root 4) are both Security
+roots: `security-admin`, `backend.security.hcl`, and the Security state bucket. They share
+one code PR, `feat/2a3-migrate-security-roots`, and run in one session (2026-12-21
+decision):
+1. One fresh backup, verified and uploaded to `manual-backups/`
+   ([prerequisite](#per-root-procedure)).
+2. Root 3, steps 0–5.
+3. Root 4, steps 0–5, with its extra steps 1b (promote) before the migration.
+4. One record for both: [root 4 step 7](#root-4-step-7--record-and-merge-both-roots).
+
+Start root 4 only after root 3's step 5 ran. The same shell is fine: root 4's 0a resets the
+per-root values.
+- **If root 3 fails,** roll it back ([its step 6](#root-3-step-6--rollback-only-if-step-3-or-4-fails)),
+  don't start root 4, and don't merge.
+- **If root 3 passes and root 4 fails,** roll back root 4 only
+  ([its step 6](#root-4-step-6--rollback-only-if-step-3-or-4-fails), or
+  [1c](#root-4-step-1c--undo-the-promotion) if the migration hadn't started). Root 3 stays on
+  S3. Before merging, revert root 4's code on the branch
+  ([step 7](#root-4-step-7--record-and-merge-both-roots)).
+- **Never merge a `backend.tf` whose state is still local.**
+
+The rules are [root 1's](#root-1--terraformwazuh-runtime-identity-lab): bash (WSL) from the
+repository root, one block at a time, no top-level `set -e`, each check or change in a
+`( ... )` subshell with `set -euo pipefail`, STS first in every block that calls AWS, and
+account IDs masked to their last 4 digits. **Run the next block only if the previous one
+ended without an error.** Keep this section open from the PR while you run it: the rollbacks
+switch the checkout to `main`. The session needs two SSO sessions: `security-admin` for
+everything, and `lab-admin` only to read the Lab role ARN for root 3's plan.
+
+### Root 3 — `terraform/wazuh-artifacts` (Security)
+
+Root 1's procedure with Security's values. What differs:
+- **The plan needs `lab_runtime_role_arn`.** The `labrole` helper (0b) reads it from root 1's
+  output `wazuh_runtime_role_arn`, on the Lab S3 backend, with `lab-admin`. It stops unless
+  the ARN is the Lab account's `cloud-secops-lab-wazuh-ec2-role`.
+- **Resource entries aren't instances.** From the code, the state holds 7 entries: 6 managed,
+  two of them `for_each` over three repositories, and the data source
+  `data.aws_caller_identity.current`. That's 11 instances, 10 of them managed (the "ten
+  resources" of 2026-11-22). The pre-flight records entries, instances and managed instances
+  separately. It stops on the managed count. Step 5 compares `state list`, which lists every
+  instance, with the instance count.
+- **The key's own history.** Root 2's `keyhist` counts the versions and delete markers of
+  exactly `$KEY`, not of the `.tflock` object that shares the prefix.
+
+#### Root 3 step 0 — Environment and branch
+
+**0a. Environment.** Root 1's 0a with this root's values. No subshell: later blocks need
+them. In a new shell, run 0a and 0b again. Its first line, `set +H`, turns off bash history
+expansion: with it on, any `!` in a pasted block can make bash silently drop the block's
+first lines, `set -euo pipefail` included.
+
+```bash
+set +H   # turn off history expansion (see above)
+for v in $(compgen -v TF_VAR_) $(compgen -v TF_CLI_ARGS); do unset "$v"; done
+unset TF_WORKSPACE TF_DATA_DIR AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+set -a; . ./.env.local; set +a
+BRANCH=feat/2a3-migrate-security-roots
+R=terraform/wazuh-artifacts
+KEY=wazuh-artifacts/terraform.tfstate
+BOOT="$PWD/terraform/bootstrap/state-backend"   # holds the Git-ignored backend.<account>.hcl files
+BUCKET="cloudguard-tfstate-${CLOUDGUARD_SECURITY_ACCOUNT_ID}"
+ARCHIVE="$HOME/cloudguard-state-archive/wazuh-artifacts"
+echo "security …${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4}  lab …${CLOUDGUARD_LAB_ACCOUNT_ID: -4}  key $KEY  archive \$HOME/cloudguard-state-archive/wazuh-artifacts"
+```
+
+**0b. Helpers, shared by roots 3 and 4.** `mask`, `lockcheck` and `keyhist` are root 1's and
+root 2's, unchanged. Three are new:
+- `labrole` prints the Lab runtime role ARN from root 1's output, after checking it.
+- `stcounts <file>` prints a state file's serial, lineage, resource entries, instances,
+  managed instances, outputs and `terraform_version`, tab-separated.
+- `staddr <file>` prints one line per resource entry, with its instance count.
+
+```bash
+mask() { sed -E 's/[0-9]{8}([0-9]{4})/…\1/g'; }
+
+lockcheck() {
+  local lock="$1/.terraform.lock.hcl" new n fail=0
+  new="$(comm -23 \
+        <(grep -ohE '"(h1|zh):[^"]+"' "$lock" | sort -u) \
+        <(for r in packer-build wazuh-artifacts wazuh-runtime-identity wazuh-project; do
+            git show "HEAD:terraform/$r/.terraform.lock.hcl"; done | grep -oE '"(h1|zh):[^"]+"' | sort -u))"
+  n="$(printf '%s' "$new" | grep -c . || true)"
+  echo "new hashes in $1: $n"
+  if [ "$n" -ne 0 ]; then
+    echo "lockcheck FAIL: new hashes: $n hash(es) in $lock are not in the Phase 1 reference set (HEAD):"
+    printf '%s\n' "$new" | sed 's/^/  /'
+    fail=1
+  fi
+  if ! git diff --quiet -- "$lock"; then
+    echo "lockcheck FAIL: lock file differs from the committed copy: see git diff -- $lock"
+    fail=1
+  fi
+  [ "$fail" -eq 0 ] && echo "lockcheck PASS: $1"
+}
+
+keyhist() {
+  aws s3api list-object-versions --bucket "$BUCKET" --prefix "$KEY" \
+    --query "[length(Versions[?Key=='$KEY'] || \`[]\`), length(DeleteMarkers[?Key=='$KEY'] || \`[]\`)]" \
+    --output text 2> >(mask >&2)
+}
+
+labrole() {
+  local arn
+  arn="$(AWS_PROFILE=lab-admin terraform -chdir=terraform/wazuh-runtime-identity output -raw wazuh_runtime_role_arn 2> >(mask >&2))" \
+    || { echo "STOP: can't read wazuh_runtime_role_arn. Log in to lab-admin; root 1 must be initialized on S3." >&2; return 1; }
+  [ "$arn" = "arn:aws:iam::${CLOUDGUARD_LAB_ACCOUNT_ID}:role/cloud-secops-lab-wazuh-ec2-role" ] \
+    || { echo "STOP: unexpected wazuh_runtime_role_arn: $(mask <<<"$arn")" >&2; return 1; }
+  printf '%s\n' "$arn"
+}
+
+stcounts() {
+  jq -r '[.serial, .lineage, (.resources | length), ([.resources[].instances[]] | length),
+          ([.resources[] | select(.mode == "managed") | .instances[]] | length),
+          (.outputs | length), .terraform_version] | @tsv' "$1"
+}
+
+staddr() {
+  jq -r '.resources[] | "  \(if .mode == "data" then "data." else "" end)\(.type).\(.name) (\(.instances | length))"' "$1"
+}
+```
+
+**0c. Checks (no AWS call).** Root 1's 0c with `backend.security.hcl`. **Run from the PR
+branch, not `main`.** The block stops unless:
+- the checkout is on `$BRANCH`, with no uncommitted change in the root and its `backend.tf`
+  present
+- Terraform is `1.17.2` (`/.terraform-version`, HashiCorp's release binary, never a snap),
+  and `jq` and `sha256sum` are installed
+- the root's selected workspace is `default`
+- `backend.security.hcl` is Git-ignored and names the Security bucket, `us-east-2`,
+  `use_lockfile = true`, and `encrypt = true`
+
+```bash
+( set -euo pipefail
+  b="$(git branch --show-current)"
+  [ "$b" = "$BRANCH" ] || { echo "STOP: on branch '$b'. Run from $BRANCH, not main." >&2; exit 1; }
+  [ -z "$(git status --porcelain -- "$R")" ] || { echo "STOP: uncommitted changes in $R" >&2; exit 1; }
+  test -f "$R/backend.tf"
+  command -v jq >/dev/null; command -v sha256sum >/dev/null
+  test "$(terraform version -json | jq -r .terraform_version)" = "$(cat .terraform-version)"
+  test "$(terraform -chdir="$R" workspace show)" = default
+  git check-ignore -q "$BOOT/backend.security.hcl"
+  grep -qxE "bucket[[:space:]]*=[[:space:]]*\"$BUCKET\"" "$BOOT/backend.security.hcl"
+  grep -qxE 'region[[:space:]]*=[[:space:]]*"us-east-2"' "$BOOT/backend.security.hcl"
+  grep -qxE 'use_lockfile[[:space:]]*=[[:space:]]*true' "$BOOT/backend.security.hcl"
+  grep -qxE 'encrypt[[:space:]]*=[[:space:]]*true' "$BOOT/backend.security.hcl"
+  echo "OK: $b at $(git rev-parse --short HEAD), Terraform $(cat .terraform-version), workspace default, backend.security.hcl for cloudguard-tfstate-…${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4}"
+)
+```
+
+#### Root 3 step 1 — Pre-flight
+
+**Before this step:** the fresh backup of the session (the [prerequisite](#per-root-procedure)),
+verified and uploaded.
+
+The block:
+- stops if a `terraform` process is running, if `$ARCHIVE` holds an earlier attempt (see
+  [6e](#root-3-step-6--rollback-only-if-step-3-or-4-fails)), or if the root's
+  `terraform.tfstate*` files aren't exactly `terraform.tfstate`
+- copies the local state byte for byte to `$ARCHIVE/terraform.tfstate.pre-migration`, mode
+  600 in a mode 700 directory, and compares the copy with `cmp`. This copy is the rollback
+  source.
+- stops unless the state has 10 managed resource instances
+- requires `404` from `head-object` on the S3 key, and records the key's history (`keyhist`)
+- records serial, lineage, the three counts, outputs and SHA-256 in `$ARCHIVE/preflight.env`
+
+```bash
+( set -euo pipefail
+  umask 077
+  export AWS_PROFILE=security-admin
+  test "$(git branch --show-current)" = "$BRANCH"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  [ -z "$(pgrep -ax terraform || true)" ] || { echo "STOP: a terraform process is running" >&2; exit 1; }
+  [ ! -e "$ARCHIVE/preflight.env" ] || { echo "STOP: the archive holds an earlier attempt. See step 6e." >&2; exit 1; }
+  found="$(cd "$R" && find . -path ./.terraform -prune -o -name '*.tfstate*' -print | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ')"
+  [ "$found" = "terraform.tfstate " ] \
+    || { echo "STOP: expected only terraform.tfstate in $R, found: ${found:-none}" >&2; exit 1; }
+  st="$R/terraform.tfstate"
+  test -s "$st"
+  mkdir -p "$ARCHIVE"; chmod 700 "$HOME/cloudguard-state-archive" "$ARCHIVE"
+  cp "$st" "$ARCHIVE/terraform.tfstate.pre-migration"; chmod 600 "$ARCHIVE/terraform.tfstate.pre-migration"
+  cmp "$st" "$ARCHIVE/terraform.tfstate.pre-migration"
+  IFS=$'\t' read -r serial lineage count inst managed outs tfv < <(stcounts "$st")
+  [ "$managed" -eq 10 ] || { echo "STOP: $managed managed resource instances in the local state, expected 10" >&2; exit 1; }
+  if out="$(aws s3api head-object --bucket "$BUCKET" --key "$KEY" 2>&1)"; then
+    echo "STOP: the S3 key already exists" >&2; exit 1
+  fi
+  [[ "$out" == *"(404)"* ]] || { echo "STOP: head-object: $(mask <<<"$out")" >&2; exit 1; }
+  hist="$(keyhist)"; read -r nv nd <<<"$hist"
+  sha="$(sha256sum "$st" | cut -d' ' -f1)"
+  printf '%s=%s\n' PRE_SERIAL "$serial" PRE_LINEAGE "$lineage" PRE_COUNT "$count" PRE_INSTANCES "$inst" \
+    PRE_MANAGED "$managed" PRE_OUTPUTS "$outs" PRE_SHA256 "$sha" PRE_VERSIONS "$nv" PRE_MARKERS "$nd" \
+    PRE_TIME "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$ARCHIVE/preflight.env"
+  echo "local state: serial=$serial lineage=$lineage entries=$count instances=$inst managed=$managed outputs=$outs terraform_version=$tfv"
+  staddr "$st"
+  echo "sha256 $sha, copied byte for byte to the archive"
+  echo "s3 key: 404 (absent); its versions and delete markers: $nv $nd"
+)
+```
+
+Expect:
+- `entries=7 instances=11 managed=10 outputs=5`, and a `terraform_version` no newer than
+  `1.17.2`. The counts come from the code: this PR didn't read the state. Record what you
+  see. Only the managed count stops the block.
+- seven addresses: `aws_ecr_repository.wazuh (3)`, `aws_ecr_repository_policy.lab_pull (3)`,
+  `aws_s3_bucket.wazuh_artifacts`, `aws_s3_bucket_policy.wazuh_artifacts`,
+  `aws_s3_bucket_public_access_block.wazuh_artifacts`,
+  `aws_s3_bucket_server_side_encryption_configuration.wazuh_artifacts` and
+  `data.aws_caller_identity.current`, each `(1)`
+- the file was 18664 bytes on 2026-12-21
+- `0 0` versions and delete markers on a first attempt
+
+#### Root 3 step 2 — Migrate
+
+Root 1's step 2 with Security's values. The block re-checks the branch, the account, and that
+the local state is still the one step 1 recorded. Its last command is the migration, which
+waits for your answer.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(git branch --show-current)" = "$BRANCH"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  [ -z "$(pgrep -ax terraform || true)" ] || { echo "STOP: a terraform process is running" >&2; exit 1; }
+  . "$ARCHIVE/preflight.env"
+  [ "$(sha256sum "$R/terraform.tfstate" | cut -d' ' -f1)" = "$PRE_SHA256" ] \
+    || { echo "STOP: the local state changed after step 1. Run 6e, then start again at step 1." >&2; exit 1; }
+  date -u +%Y-%m-%dT%H:%M:%SZ   # record as the migration time
+  terraform -chdir="$R" init -migrate-state -input=true \
+    -backend-config="$BOOT/backend.security.hcl" \
+    -backend-config="key=$KEY"
+)
+```
+
+Expect root 1's sequence: `Initializing the backend...`, then the prompt with `No existing
+state was found in the newly configured "s3" backend.` **Type `yes`.** Then `Successfully
+configured the backend "s3"!`, `hashicorp/aws v6.57.1` from the lock file, and `Terraform
+has been successfully initialized!`. Any other prompt text: see
+[Reading the `-migrate-state` prompt](#per-root-procedure). If the block stops before the
+prompt, nothing changed: fix the cause and run it again. If it stops after `yes`, run 4a. If
+4a passes, continue with step 3. If not, go to step 6. Copy only these lines into the record:
+the output isn't masked, because a pipe would hide the prompt.
+
+#### Root 3 step 3 — Lock check
+
+```bash
+( set -euo pipefail
+  lockcheck "$R"
+)
+```
+
+It must print `new hashes in terraform/wazuh-artifacts: 0` and
+`lockcheck PASS: terraform/wazuh-artifacts`. On any `lockcheck FAIL` line, **stop**: don't
+plan or apply, don't commit the lock file, record the output, and roll back (step 6).
+
+#### Root 3 step 4 — Verify
+
+**4a. The S3 state holds the local state's content.** Root 1's corrected 4a with Security's
+values. It checks the backend setting in `.terraform/`, then reads the S3 object into
+memory, never to disk:
+- `{resources, outputs}`, normalized with `jq -S`, byte-identical to the pre-migration copy's
+- the same resource entry count
+- SSE-S3 (`AES256`) on the object
+
+Lineage and serial aren't compared: the migration starts a new lineage at serial 1. The block
+records them, with the version ID and the time, in `$ARCHIVE/postmigration.env` for step 6d,
+and writes that file only when every check passes.
+
+```bash
+( set -euo pipefail
+  umask 077
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  . "$ARCHIVE/preflight.env"
+  IFS=$'\t' read -r btype bbucket bkey < <(jq -r '[.backend.type, .backend.config.bucket, .backend.config.key] | @tsv' "$R/.terraform/terraform.tfstate")
+  echo "backend: $btype $(mask <<<"$bbucket") $bkey"
+  [ "$btype" = s3 ]
+  [ "$bbucket" = "$BUCKET" ]
+  [ "$bkey" = "$KEY" ]
+  read -r vid sse size < <(aws s3api head-object --bucket "$BUCKET" --key "$KEY" \
+    --query '[VersionId, ServerSideEncryption, ContentLength]' --output text 2> >(mask >&2))
+  echo "object: version $vid, $sse, $size bytes"
+  [ "$sse" = AES256 ]
+  obj="$(aws s3 cp "s3://$BUCKET/$KEY" - 2> >(mask >&2))"
+  IFS=$'\t' read -r serial lineage count < <(jq -r '[.serial, .lineage, (.resources | length)] | @tsv' <<<"$obj")
+  echo "s3:         serial=$serial lineage=$lineage resources=$count"
+  echo "pre-flight: serial=$PRE_SERIAL lineage=$PRE_LINEAGE resources=$PRE_COUNT"
+  [ "$count" -eq "$PRE_COUNT" ] || { echo "STOP: $count resources in S3, $PRE_COUNT before" >&2; exit 1; }
+  pre="$(jq -S '{resources, outputs}' "$ARCHIVE/terraform.tfstate.pre-migration")"
+  post="$(jq -S '{resources, outputs}' <<<"$obj")"
+  [ "$pre" = "$post" ] || { echo "STOP: resources or outputs differ from the pre-migration copy" >&2; exit 1; }
+  echo "resources and outputs: identical (jq -S), sha256 $(printf '%s\n' "$post" | sha256sum | cut -c1-16)…"
+  printf 'POST_LINEAGE=%s\nPOST_SERIAL=%s\nPOST_VERSION_ID=%s\nPOST_TIME=%s\n' \
+    "$lineage" "$serial" "$vid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$ARCHIVE/postmigration.env"
+  echo "recorded in postmigration.env: lineage $lineage, serial $serial, version $vid"
+  echo "4a PASS"
+)
+```
+
+Expect `backend: s3 cloudguard-tfstate-…NNNN wazuh-artifacts/terraform.tfstate`, `AES256`,
+`serial=1` with a lineage different from the pre-flight one, `resources=7`,
+`resources and outputs: identical`, and `4a PASS`.
+
+**4b. Plan.** Root 1's 4b with this root's inputs: `TF_VAR_expected_account_id` (Security)
+and `TF_VAR_lab_runtime_role_arn` from `labrole`. The full output goes to the archive,
+because it contains account IDs. The block prints only the summary lines, masked, and stops
+unless the exit code is 0.
+
+```bash
+( set -euo pipefail
+  umask 077
+  export AWS_PROFILE=security-admin
+  export TF_VAR_expected_account_id="$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  TF_VAR_lab_runtime_role_arn="$(labrole)"
+  export TF_VAR_lab_runtime_role_arn
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$TF_VAR_expected_account_id"
+  rc=0
+  terraform -chdir="$R" plan -input=false -no-color -detailed-exitcode > "$ARCHIVE/plan-after-migration.txt" 2>&1 || rc=$?
+  grep -E '^(No changes\.|Plan: |Error: |Warning: )|^  # ' "$ARCHIVE/plan-after-migration.txt" | mask || true
+  echo "plan exit code: $rc (0 = no changes)"
+  [ "$rc" -eq 0 ]
+)
+```
+
+Expect `No changes. Your infrastructure matches the configuration.` and
+`plan exit code: 0`. That's the success check for this root.
+
+**If 4a or 4b fails,** don't apply anything. Record the masked output and go to step 6. A plan
+with changes usually means drift in AWS that predates the migration. 6c runs the same plan on
+the restored local state, which shows whether the changes are there too.
+
+#### Root 3 step 5 — Retain the local state
+
+Only after step 4 passes. Root 1's step 5: the migration's local leftovers move into
+`$ARCHIVE/after-migration/`, never deleted, and `$ARCHIVE/SHA256SUMS` covers every retained
+state file. Then `state list` from S3 must show the pre-flight instance count.
+
+```bash
+( set -euo pipefail
+  umask 077
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  . "$ARCHIVE/preflight.env"
+  dest="$ARCHIVE/after-migration"
+  mkdir "$dest"; chmod 700 "$dest"
+  for f in terraform.tfstate terraform.tfstate.backup; do
+    if [ -e "$R/$f" ]; then
+      mv -n "$R/$f" "$dest/$f"; test ! -e "$R/$f"; chmod 600 "$dest/$f"
+      echo "moved $f: $(wc -c < "$dest/$f") bytes"
+    else
+      echo "$f: not present"
+    fi
+  done
+  if [ -s "$dest/terraform.tfstate.backup" ]; then
+    echo "backup: $(jq -r '"serial=\(.serial) lineage=\(.lineage) resources=\(.resources | length)"' "$dest/terraform.tfstate.backup")"
+  fi
+  ( cd "$ARCHIVE" && find . -type f -name 'terraform.tfstate*' | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS && cat SHA256SUMS )
+  n="$(terraform -chdir="$R" state list | wc -l)"
+  echo "state list from S3: $n addresses (expect $PRE_INSTANCES)"
+  [ "$n" -eq "$PRE_INSTANCES" ]
+)
+```
+
+Expect `terraform.tfstate` at 0 bytes (`e3b0c442…7852b855`, the hash of an empty file), and
+`terraform.tfstate.backup` holding the pre-migration state: the pre-flight serial, lineage
+and entry count. The pre-migration copy's line in `SHA256SUMS` must show the pre-flight
+SHA-256. Then `state list from S3: 11 addresses`. Keep `$ARCHIVE`, mode 700. It goes into
+the next backup. Then continue with [root 4](#root-4--terraformpacker-build-security).
+
+#### Root 3 step 6 — Rollback (only if step 3 or 4 fails)
+
+Root 1's rollback with Security's values: back on local state, restored from the byte-exact
+pre-flight copy, with a plan that shows no changes. It removes the S3 object only if this run
+created it.
+- Don't run step 5 first, don't apply anything, and don't start root 4.
+- If the PR has already merged, the code side is a reviewed revert, not `git switch main`
+  (root README, rollback).
+
+**6a. Code and local state.** The checkout moves to `main`, whose root has no `backend.tf`.
+Root 4 hasn't started, so `main` changes nothing for it. The migration's local leftovers move
+into `$ARCHIVE/rollback-<time>/`. The pre-flight copy becomes `terraform.tfstate` again,
+checked by SHA-256. The block also restores the committed lock file.
+
+```bash
+( set -euo pipefail
+  umask 077
+  . "$ARCHIVE/preflight.env"
+  [ -z "$(pgrep -ax terraform || true)" ] || { echo "STOP: a terraform process is running" >&2; exit 1; }
+  git restore --source=HEAD -- "$R/.terraform.lock.hcl"
+  git switch main
+  test ! -e "$R/backend.tf"
+  rb="$ARCHIVE/rollback-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir "$rb"; chmod 700 "$rb"
+  for f in terraform.tfstate terraform.tfstate.backup; do
+    if [ -e "$R/$f" ]; then
+      mv -n "$R/$f" "$rb/$f"; test ! -e "$R/$f"; chmod 600 "$rb/$f"
+      echo "moved $f to the archive: $(wc -c < "$rb/$f") bytes"
+    fi
+  done
+  cp "$ARCHIVE/terraform.tfstate.pre-migration" "$R/terraform.tfstate"
+  test "$(sha256sum "$R/terraform.tfstate" | cut -d' ' -f1)" = "$PRE_SHA256"
+  echo "restored terraform.tfstate: serial=$PRE_SERIAL lineage=$PRE_LINEAGE entries=$PRE_COUNT, SHA-256 matches"
+)
+```
+
+**6b. Unset the S3 backend.** Its last command waits for your answer.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(git branch --show-current)" = main
+  test ! -e "$R/backend.tf"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  terraform -chdir="$R" init -migrate-state -input=true
+)
+```
+
+Expect root 1's 6b: `Terraform has detected you're unconfiguring your previously set "s3"
+backend.`, then `Successfully unset the backend "s3". Terraform will now operate locally.`
+- If the S3 object exists, expect the question with `An existing non-empty state already
+  exists in the new backend`. It means "overwrite the restored local copy?". **Type `no`.**
+- No question if no S3 object exists.
+- `No existing state was found in the newly configured "local" backend` means 6a didn't
+  restore the copy. Press Ctrl-C and repeat 6a.
+- If the S3 state can't be read (a bucket-policy lockout, D-026), move the backend setting
+  aside with `mv -n "$R/.terraform/terraform.tfstate" "$ARCHIVE/dot-terraform-backend.json"`,
+  run `terraform -chdir="$R" init -input=false`, and continue with 6c.
+
+**6c. Verify the rollback.** A plan on `main`'s code against the restored local state.
+`main` has no account guard, so the plan needs only `lab_runtime_role_arn`.
+
+```bash
+( set -euo pipefail
+  umask 077
+  export AWS_PROFILE=security-admin
+  test "$(git branch --show-current)" = main
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  TF_VAR_lab_runtime_role_arn="$(labrole)"
+  export TF_VAR_lab_runtime_role_arn
+  . "$ARCHIVE/preflight.env"
+  test "$(sha256sum "$R/terraform.tfstate" | cut -d' ' -f1)" = "$PRE_SHA256"
+  rc=0
+  terraform -chdir="$R" plan -input=false -no-color -detailed-exitcode > "$ARCHIVE/plan-after-rollback.txt" 2>&1 || rc=$?
+  grep -E '^(No changes\.|Plan: |Error: |Warning: )|^  # ' "$ARCHIVE/plan-after-rollback.txt" | mask || true
+  echo "plan exit code: $rc (0 = no changes)"
+  [ "$rc" -eq 0 ]
+)
+```
+
+If 6c shows the same changes as 4b, they are drift in AWS from before this PR. The rollback is
+still complete. Record the drift. Fixing it is a separate, authorized task.
+
+**6d. Remove the S3 object, only if this run created it.** Root 1's 6d with Security's
+values. It deletes nothing unless step 1 saw `404`, an object exists now, and it is this
+run's: its lineage equals `POST_LINEAGE` if 4a passed, or, without `postmigration.env`, its
+`{resources, outputs}` are identical to the pre-migration copy's with the pre-flight entry
+count.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  . "$ARCHIVE/preflight.env"
+  if ! out="$(aws s3api head-object --bucket "$BUCKET" --key "$KEY" 2>&1)"; then
+    [[ "$out" == *"(404)"* ]] || { echo "STOP: head-object: $(mask <<<"$out")" >&2; exit 1; }
+    echo "no S3 object at $KEY: nothing to remove"; exit 0
+  fi
+  obj="$(aws s3 cp "s3://$BUCKET/$KEY" - 2> >(mask >&2))"
+  lineage="$(jq -r .lineage <<<"$obj")"
+  if [ -e "$ARCHIVE/postmigration.env" ]; then
+    . "$ARCHIVE/postmigration.env"
+    [ "$lineage" = "$POST_LINEAGE" ] \
+      || { echo "STOP: S3 lineage $lineage isn't the one 4a recorded ($POST_LINEAGE). Don't delete it." >&2; exit 1; }
+    echo "this run's object: lineage $lineage matches postmigration.env"
+  else
+    pre="$(jq -S '{resources, outputs}' "$ARCHIVE/terraform.tfstate.pre-migration")"
+    post="$(jq -S '{resources, outputs}' <<<"$obj")"
+    count="$(jq '.resources | length' <<<"$obj")"
+    [ "$count" -eq "$PRE_COUNT" ] && [ "$pre" = "$post" ] \
+      || { echo "STOP: no postmigration.env, and the S3 object's content isn't the pre-migration state. Don't delete it." >&2; exit 1; }
+    echo "this run's object: no postmigration.env; resources and outputs identical to the pre-migration copy"
+  fi
+  aws s3api delete-object --bucket "$BUCKET" --key "$KEY" --query '[DeleteMarker, VersionId]' --output text 2> >(mask >&2)
+  echo "current objects under ${KEY%/*}/: $(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "${KEY%/*}/" \
+    --query 'Contents[].Key' --output text 2> >(mask >&2))"
+)
+```
+
+Expect a `this run's object: …` line, `True` with the delete marker's version ID, and
+`current objects under wazuh-artifacts/: None`. A remaining
+`wazuh-artifacts/terraform.tfstate.tflock` is a lock left by an interrupted run. Once
+`pgrep -ax terraform` prints nothing, delete it with the same `delete-object` command and
+that key.
+
+**6e. Close the attempt.** This renames the archive, so that a later attempt starts with a
+fresh pre-flight. Nothing is deleted.
+
+```bash
+mv -n "$ARCHIVE" "$ARCHIVE.rolled-back-$(date -u +%Y%m%dT%H%M%SZ)" && ls -d "$ARCHIVE".rolled-back-*
+```
+
+Record the rollback in [CURRENT_STATE.md](CURRENT_STATE.md): the failed step and its masked
+output, 6b's prompt and answer, 6c's result, and 6d's delete marker. Don't start root 4, and
+don't merge the PR.
+
+#### Root 3 step 7 — Record
+
+Root 3 has no record of its own: [root 4's step 7](#root-4-step-7--record-and-merge-both-roots)
+records both roots, in one commit on the PR branch.
+
+### Root 4 — `terraform/packer-build` (Security)
+
+Run it after root 3's step 5, in the same session. This root has two local workspaces:
+- `security`: the live Security state, `terraform.tfstate.d/security/terraform.tfstate` (12
+  managed resources). `.terraform/environment` selects it.
+- `default`: the Management copy, retired on 2026-11-22. Its `terraform.tfstate` is empty
+  (serial 29). The root also keeps its `terraform.tfstate.backup` and the
+  `terraform.tfstate.pre-management-retirement.backup` that the retirement wrote.
+
+D-026 moves only the `security` state, to the plain key in the **default** workspace, and
+archives the Management files without migrating them. So root 4 has extra steps **before**
+the migration, with their own pre-flight and rollback:
+- **Step 1** records and copies all four state files and `.terraform/environment`, byte for
+  byte.
+- **Step 1b** archives the Management files out of the repository, promotes the `security`
+  state to the default workspace's `terraform.tfstate`, and moves the workspace directory and
+  the workspace selection into the archive. No AWS change.
+- **Step 1c** undoes 1b from the step 1 copies. Use it if 1b fails, or if the session stops
+  before step 2.
+
+Steps 2–5 are root 1's, on the promoted layout: one workspace on each side, as for every
+other root. 4b plans in the default workspace with **no `TF_WORKSPACE`**, and checks that the
+S3 backend has no other workspace. Step 6 undoes the migration on the promoted layout, as
+root 1's does, and then the promotion with 1c.
+
+The archive, `$HOME/cloudguard-state-archive/packer-build/`:
+
+| Path | What |
+| --- | --- |
+| `preflight.env` | step 1's record. `PRE_*` describe the `security` state; `PRE_DEFAULT_*` the Management `terraform.tfstate`. |
+| `pre-migration/` | byte-exact copies from step 1, at their paths in the root, with `SHA256SUMS`: the four state files and `.terraform/environment`. The source of every restore. |
+| `default-workspace/` | the three Management files, moved there by 1b |
+| `terraform.tfstate.d/`, `dot-terraform-environment` | the workspace directory and the workspace selection, moved there by 1b |
+| `postmigration.env`, `plan-after-migration.txt`, `after-migration/`, `SHA256SUMS` | as for root 1 |
+
+#### Root 4 step 0 — Environment and branch
+
+**0a. Environment.** This root's values. Run it after root 3's step 5: it resets `R`, `KEY`
+and `ARCHIVE`, and clears `TF_WORKSPACE` and every `TF_VAR_*`. Its first line, `set +H`,
+turns off bash history expansion: with it on, any `!` in a pasted block can make bash
+silently drop the block's first lines, `set -euo pipefail` included.
+
+```bash
+set +H   # turn off history expansion (see above)
+for v in $(compgen -v TF_VAR_) $(compgen -v TF_CLI_ARGS); do unset "$v"; done
+unset TF_WORKSPACE TF_DATA_DIR AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+set -a; . ./.env.local; set +a
+BRANCH=feat/2a3-migrate-security-roots
+R=terraform/packer-build
+KEY=packer-build/terraform.tfstate
+BOOT="$PWD/terraform/bootstrap/state-backend"   # holds the Git-ignored backend.<account>.hcl files
+BUCKET="cloudguard-tfstate-${CLOUDGUARD_SECURITY_ACCOUNT_ID}"
+ARCHIVE="$HOME/cloudguard-state-archive/packer-build"
+echo "security …${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4}  key $KEY  archive \$HOME/cloudguard-state-archive/packer-build"
+```
+
+**0b. Helpers.** Root 3's 0b, unchanged. In the same shell they are already defined. In a new
+shell, run root 3's 0b block after this 0a.
+
+**0c. Checks (no AWS call).** Root 3's 0c, except the workspace: `security` before step 1b,
+`default` after it. The block prints which.
+
+```bash
+( set -euo pipefail
+  b="$(git branch --show-current)"
+  [ "$b" = "$BRANCH" ] || { echo "STOP: on branch '$b'. Run from $BRANCH, not main." >&2; exit 1; }
+  [ -z "$(git status --porcelain -- "$R")" ] || { echo "STOP: uncommitted changes in $R" >&2; exit 1; }
+  test -f "$R/backend.tf"
+  command -v jq >/dev/null; command -v sha256sum >/dev/null
+  test "$(terraform version -json | jq -r .terraform_version)" = "$(cat .terraform-version)"
+  ws="$(terraform -chdir="$R" workspace show)"
+  case "$ws" in security|default) ;; *) echo "STOP: workspace $ws" >&2; exit 1 ;; esac
+  git check-ignore -q "$BOOT/backend.security.hcl"
+  grep -qxE "bucket[[:space:]]*=[[:space:]]*\"$BUCKET\"" "$BOOT/backend.security.hcl"
+  grep -qxE 'region[[:space:]]*=[[:space:]]*"us-east-2"' "$BOOT/backend.security.hcl"
+  grep -qxE 'use_lockfile[[:space:]]*=[[:space:]]*true' "$BOOT/backend.security.hcl"
+  grep -qxE 'encrypt[[:space:]]*=[[:space:]]*true' "$BOOT/backend.security.hcl"
+  echo "OK: $b at $(git rev-parse --short HEAD), Terraform $(cat .terraform-version), workspace $ws, backend.security.hcl for cloudguard-tfstate-…${CLOUDGUARD_SECURITY_ACCOUNT_ID: -4}"
+)
+```
+
+#### Root 4 step 1 — Pre-flight (both workspaces)
+
+The session's backup covers this root (the [prerequisite](#per-root-procedure)). The block:
+- stops if a `terraform` process is running, if `$ARCHIVE` holds an earlier attempt (see
+  [6f](#root-4-step-6--rollback-only-if-step-3-or-4-fails)), or if a backend is already
+  configured
+- stops unless the root's state files are exactly the four expected ones, the workspace
+  directory holds only `security`, and `.terraform/environment` and `workspace show` both
+  say `security`
+- **first** copies the four state files and `.terraform/environment` byte for byte into
+  `$ARCHIVE/pre-migration/`, at their paths in the root, mode 600 in mode 700 directories. It
+  compares each copy with `cmp` and writes `pre-migration/SHA256SUMS`.
+- reads the copies with `jq`. It stops unless the Management `terraform.tfstate` has 0
+  resources **and** 0 outputs, and the `security` state has 12 managed resource instances.
+- requires `404` from `head-object` on the S3 key, and records the key's history (`keyhist`)
+- records both states' serial, lineage, counts and SHA-256 in `$ARCHIVE/preflight.env`
+
+```bash
+( set -euo pipefail
+  umask 077
+  export AWS_PROFILE=security-admin
+  test "$(git branch --show-current)" = "$BRANCH"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  [ -z "$(pgrep -ax terraform || true)" ] || { echo "STOP: a terraform process is running" >&2; exit 1; }
+  [ ! -e "$ARCHIVE/preflight.env" ] || { echo "STOP: the archive holds an earlier attempt. See step 6f." >&2; exit 1; }
+  test ! -e "$R/.terraform/terraform.tfstate" || { echo "STOP: a backend is already configured in $R" >&2; exit 1; }
+  files=(terraform.tfstate terraform.tfstate.backup terraform.tfstate.d/security/terraform.tfstate
+         terraform.tfstate.pre-management-retirement.backup)
+  found="$(cd "$R" && find . -path ./.terraform -prune -o -type f -name '*.tfstate*' -print | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ')"
+  [ "$found" = "${files[*]} " ] \
+    || { echo "STOP: expected ${files[*]} in $R, found: ${found:-none}" >&2; exit 1; }
+  [ "$(ls -A "$R/terraform.tfstate.d")" = security ] || { echo "STOP: terraform.tfstate.d holds more than security/" >&2; exit 1; }
+  [ "$(cat "$R/.terraform/environment")" = security ] || { echo "STOP: .terraform/environment doesn't select security" >&2; exit 1; }
+  test "$(terraform -chdir="$R" workspace show)" = security
+  pm="$ARCHIVE/pre-migration"
+  mkdir -p "$pm"; chmod 700 "$HOME/cloudguard-state-archive" "$ARCHIVE" "$pm"
+  ( cd "$R" && cp --parents "${files[@]}" .terraform/environment "$pm/" \
+      && sha256sum "${files[@]}" .terraform/environment > "$pm/SHA256SUMS" )
+  for f in "${files[@]}" .terraform/environment; do cmp "$R/$f" "$pm/$f"; chmod 600 "$pm/$f"; done
+  IFS=$'\t' read -r dserial dlineage dcount dinst dmanaged douts dtfv < <(stcounts "$pm/terraform.tfstate")
+  IFS=$'\t' read -r serial lineage count inst managed outs tfv < <(stcounts "$pm/terraform.tfstate.d/security/terraform.tfstate")
+  [ "$dcount" -eq 0 ] && [ "$douts" -eq 0 ] \
+    || { echo "STOP: the Management default state isn't empty: $dcount resources, $douts outputs" >&2; exit 1; }
+  [ "$managed" -eq 12 ] || { echo "STOP: $managed managed resource instances in the security state, expected 12" >&2; exit 1; }
+  if out="$(aws s3api head-object --bucket "$BUCKET" --key "$KEY" 2>&1)"; then
+    echo "STOP: the S3 key already exists" >&2; exit 1
+  fi
+  [[ "$out" == *"(404)"* ]] || { echo "STOP: head-object: $(mask <<<"$out")" >&2; exit 1; }
+  hist="$(keyhist)"; read -r nv nd <<<"$hist"
+  sha="$(sha256sum "$pm/terraform.tfstate.d/security/terraform.tfstate" | cut -d' ' -f1)"
+  dsha="$(sha256sum "$pm/terraform.tfstate" | cut -d' ' -f1)"
+  printf '%s=%s\n' PRE_SERIAL "$serial" PRE_LINEAGE "$lineage" PRE_COUNT "$count" PRE_INSTANCES "$inst" \
+    PRE_MANAGED "$managed" PRE_OUTPUTS "$outs" PRE_SHA256 "$sha" \
+    PRE_DEFAULT_SERIAL "$dserial" PRE_DEFAULT_LINEAGE "$dlineage" PRE_DEFAULT_SHA256 "$dsha" \
+    PRE_VERSIONS "$nv" PRE_MARKERS "$nd" PRE_TIME "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$ARCHIVE/preflight.env"
+  echo "default  terraform.tfstate: serial=$dserial lineage=$dlineage resources=$dcount outputs=$douts terraform_version=$dtfv"
+  for b in terraform.tfstate.backup terraform.tfstate.pre-management-retirement.backup; do
+    IFS=$'\t' read -r bs bl bc bi bm bo bt < <(stcounts "$pm/$b")
+    echo "default  $b: serial=$bs lineage=$bl managed=$bm outputs=$bo terraform_version=$bt, $(wc -c < "$pm/$b") bytes"
+  done
+  echo "security terraform.tfstate.d/security/terraform.tfstate: serial=$serial lineage=$lineage entries=$count instances=$inst managed=$managed outputs=$outs terraform_version=$tfv"
+  staddr "$pm/terraform.tfstate.d/security/terraform.tfstate"
+  sed -E 's/^([0-9a-f]{16})[0-9a-f]+ +/  sha256 \1… /' "$pm/SHA256SUMS"
+  echo "workspace: security; all five files copied byte for byte to the archive"
+  echo "s3 key: 404 (absent); its versions and delete markers: $nv $nd"
+)
+```
+
+Expect:
+- `default terraform.tfstate`: serial 29, `resources=0 outputs=0`. It was 182 bytes on
+  2026-12-21.
+- `default terraform.tfstate.backup`: an older Management state, 24021 bytes, from
+  2026-09-07.
+- `default terraform.tfstate.pre-management-retirement.backup`: the Management state before
+  its retirement, serial 15, `managed=12`, 26657 bytes.
+- `security …`: serial 13, `entries=13 instances=13 managed=12 outputs=7`, and a
+  `terraform_version` no newer than `1.17.2`. It was 24328 bytes on 2026-12-21. The thirteen
+  addresses: `aws_vpc.build`, `aws_subnet.build`, `aws_internet_gateway.build`,
+  `aws_route_table.build`, `aws_route.build_default`, `aws_route_table_association.build`,
+  `aws_security_group.build`, `aws_iam_role.build_ssm`,
+  `aws_iam_role_policy_attachment.build_ssm_core`, `aws_iam_instance_profile.build_ssm`,
+  `aws_iam_role.packer_execution`, `aws_iam_role_policy.packer_execution` and
+  `data.aws_caller_identity.current`, each `(1)`.
+- five `sha256` lines, and `0 0` versions and delete markers on a first attempt
+
+Serial 13 and the counts come from the architect and the code: this PR didn't read the state.
+Record what you see. Only the empty Management state and the 12 managed instances stop the
+block.
+
+#### Root 4 step 1b — Promote the `security` state to `default`
+
+Before the migration, and with no AWS call. The block re-checks the root's files against
+step 1's `SHA256SUMS`, then:
+1. **Archives the Management files** out of the repository: `terraform.tfstate`,
+   `terraform.tfstate.backup` and `terraform.tfstate.pre-management-retirement.backup` move
+   to `$ARCHIVE/default-workspace/`. They're the originals. Step 1's copies stay in
+   `pre-migration/`.
+2. **Promotes** the `security` state: `terraform.tfstate.d/security/terraform.tfstate` is
+   copied to the root's `terraform.tfstate`, and `cmp` checks the copy.
+3. **Moves** `terraform.tfstate.d/` and `.terraform/environment` into the archive. Without
+   `.terraform/environment`, Terraform selects the default workspace. `terraform workspace
+   select default` can't do it here, offline: with `backend.tf` in the code and no backend
+   initialized, Terraform asks for `init` first.
+4. **Verifies:** `terraform workspace show` prints `default`, and the root's local state has
+   the `security` state's lineage, entry count and SHA-256.
+
+```bash
+( set -euo pipefail
+  umask 077
+  test "$(git branch --show-current)" = "$BRANCH"
+  [ -z "$(pgrep -ax terraform || true)" ] || { echo "STOP: a terraform process is running" >&2; exit 1; }
+  . "$ARCHIVE/preflight.env"
+  [ ! -e "$ARCHIVE/default-workspace" ] || { echo "STOP: step 1b already ran. See step 1c." >&2; exit 1; }
+  test ! -e "$ARCHIVE/terraform.tfstate.d"; test ! -e "$ARCHIVE/dot-terraform-environment"
+  test ! -e "$R/.terraform/terraform.tfstate" || { echo "STOP: a backend is already configured in $R" >&2; exit 1; }
+  ( cd "$R" && sha256sum --quiet -c "$ARCHIVE/pre-migration/SHA256SUMS" ) \
+    || { echo "STOP: a file changed after step 1. Close the attempt (6f), then start again at step 1." >&2; exit 1; }
+  dw="$ARCHIVE/default-workspace"
+  mkdir "$dw"; chmod 700 "$dw"
+  for f in terraform.tfstate terraform.tfstate.backup terraform.tfstate.pre-management-retirement.backup; do
+    mv -n "$R/$f" "$dw/$f"; test ! -e "$R/$f"; chmod 600 "$dw/$f"
+    echo "archived default-workspace/$f: $(wc -c < "$dw/$f") bytes"
+  done
+  cp "$R/terraform.tfstate.d/security/terraform.tfstate" "$R/terraform.tfstate"
+  cmp "$R/terraform.tfstate.d/security/terraform.tfstate" "$R/terraform.tfstate"
+  echo "promoted: terraform.tfstate.d/security/terraform.tfstate -> terraform.tfstate (cmp: identical)"
+  mv -n "$R/terraform.tfstate.d" "$ARCHIVE/terraform.tfstate.d"; test ! -e "$R/terraform.tfstate.d"
+  mv -n "$R/.terraform/environment" "$ARCHIVE/dot-terraform-environment"; test ! -e "$R/.terraform/environment"
+  chmod 700 "$ARCHIVE/terraform.tfstate.d" "$ARCHIVE/terraform.tfstate.d/security"
+  chmod 600 "$ARCHIVE/terraform.tfstate.d/security/terraform.tfstate" "$ARCHIVE/dot-terraform-environment"
+  echo "archived terraform.tfstate.d/ and .terraform/environment"
+  ws="$(terraform -chdir="$R" workspace show)"
+  IFS=$'\t' read -r lineage count < <(jq -r '[.lineage, (.resources | length)] | @tsv' "$R/terraform.tfstate")
+  echo "workspace: $ws; local state: lineage=$lineage entries=$count (security state: $PRE_LINEAGE, $PRE_COUNT)"
+  [ "$ws" = default ]
+  [ "$lineage" = "$PRE_LINEAGE" ] && [ "$count" -eq "$PRE_COUNT" ] \
+    || { echo "STOP: the promoted state isn't the security state. Run 1c." >&2; exit 1; }
+  [ "$(sha256sum "$R/terraform.tfstate" | cut -d' ' -f1)" = "$PRE_SHA256" ]
+  echo "1b PASS"
+)
+```
+
+Expect three `archived default-workspace/…` lines (182, 24021 and 26657 bytes), the
+`promoted` line, `workspace: default`, the `security` state's lineage with `entries=13`, and
+`1b PASS`. **If the block stops after it moved anything,** run 1c. Before the migration,
+nothing in AWS has changed.
+
+#### Root 4 step 1c — Undo the promotion
+
+This puts back the root's original files from step 1's byte-exact copies, with the `security`
+workspace selected. Run it:
+- if 1b fails, or if the session stops after 1b and before step 2. The checkout stays on
+  `$BRANCH`.
+- as step 6e, after the migration's rollback (6a–6d). The checkout is then on `main`.
+
+It stops if an S3 backend is still configured. Everything 1b or a rollback left in the root
+moves into `$ARCHIVE/promote-undo-<time>/`, never deleted. That includes a leftover
+`.terraform/terraform.tfstate` with no backend or the local one, which step 1 didn't find. It
+makes no AWS call.
+
+```bash
+( set -euo pipefail
+  umask 077
+  [ -z "$(pgrep -ax terraform || true)" ] || { echo "STOP: a terraform process is running" >&2; exit 1; }
+  . "$ARCHIVE/preflight.env"
+  bt=none
+  if [ -e "$R/.terraform/terraform.tfstate" ]; then
+    bt="$(jq -r '.backend.type // "none"' "$R/.terraform/terraform.tfstate")"
+  fi
+  case "$bt" in none|local) ;; *) echo "STOP: the backend setting is $bt. Undo the migration first (6a-6d)." >&2; exit 1 ;; esac
+  root="$PWD/$R"; pm="$ARCHIVE/pre-migration"
+  files=(terraform.tfstate terraform.tfstate.backup terraform.tfstate.d/security/terraform.tfstate
+         terraform.tfstate.pre-management-retirement.backup)
+  ub="$ARCHIVE/promote-undo-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir "$ub"; chmod 700 "$ub"
+  for f in terraform.tfstate terraform.tfstate.backup terraform.tfstate.pre-management-retirement.backup \
+           terraform.tfstate.d .terraform/environment .terraform/terraform.tfstate; do
+    if [ -e "$R/$f" ]; then
+      mkdir -p "$ub/$(dirname "$f")"; mv -n "$R/$f" "$ub/$f"; test ! -e "$R/$f"
+      echo "moved aside: $f"
+    fi
+  done
+  ( cd "$pm" && cp --parents "${files[@]}" .terraform/environment "$root/" )
+  ( cd "$R" && sha256sum --quiet -c "$pm/SHA256SUMS" )
+  test ! -e "$R/.terraform/terraform.tfstate"
+  echo "restored ${files[*]} .terraform/environment: SHA-256 matches step 1"
+  ws="$(terraform -chdir="$R" workspace show)"
+  echo "workspace: $ws"
+  [ "$ws" = security ]
+  echo "1c PASS: the root is as step 1 found it (backend: $bt)"
+)
+```
+
+Expect the `moved aside` lines, then the `restored` line, `workspace: security`, and
+`1c PASS`. Then close the attempt with [6f](#root-4-step-6--rollback-only-if-step-3-or-4-fails).
+The root is back to its pre-session state. Root 3 isn't affected.
+
+#### Root 4 step 2 — Migrate
+
+Root 1's step 2 on the promoted layout. The block re-checks the branch, the account, that 1b
+ran, that the promoted state is unchanged, and that the default workspace is selected with
+nothing else left locally. Its last command is the migration, which waits for your answer.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(git branch --show-current)" = "$BRANCH"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  [ -z "$(pgrep -ax terraform || true)" ] || { echo "STOP: a terraform process is running" >&2; exit 1; }
+  . "$ARCHIVE/preflight.env"
+  [ -d "$ARCHIVE/default-workspace" ] || { echo "STOP: step 1b hasn't run" >&2; exit 1; }
+  [ "$(sha256sum "$R/terraform.tfstate" | cut -d' ' -f1)" = "$PRE_SHA256" ] \
+    || { echo "STOP: the promoted state changed after step 1b. Run 1c and 6f, then start again at step 1." >&2; exit 1; }
+  test ! -e "$R/terraform.tfstate.d"; test ! -e "$R/.terraform/environment"
+  test "$(terraform -chdir="$R" workspace show)" = default
+  date -u +%Y-%m-%dT%H:%M:%SZ   # record as the migration time
+  terraform -chdir="$R" init -migrate-state -input=true \
+    -backend-config="$BOOT/backend.security.hcl" \
+    -backend-config="key=$KEY"
+)
+```
+
+Expect root 1's sequence: the prompt with `No existing state was found in the newly
+configured "s3" backend.` **Type `yes`.** Then `Successfully configured the backend "s3"!`,
+`hashicorp/aws v6.57.1` from the lock file, and `Terraform has been successfully
+initialized!`. If the question is about migrating **workspaces**, 1b didn't take effect:
+press Ctrl-C, and run 1c. Any other prompt text: see
+[Reading the `-migrate-state` prompt](#per-root-procedure). If the block stops before the
+prompt, nothing changed. If it stops after `yes`, run 4a. If 4a passes, continue with step 3.
+If not, go to step 6.
+
+#### Root 4 step 3 — Lock check
+
+```bash
+( set -euo pipefail
+  lockcheck "$R"
+)
+```
+
+It must print `new hashes in terraform/packer-build: 0` and
+`lockcheck PASS: terraform/packer-build`. On any `lockcheck FAIL` line, **stop** and roll back
+(step 6).
+
+#### Root 4 step 4 — Verify
+
+**4a. The S3 state holds the `security` state's content.** Root 3's 4a, compared against
+step 1's copy of the `security` state.
+
+```bash
+( set -euo pipefail
+  umask 077
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  . "$ARCHIVE/preflight.env"
+  src="$ARCHIVE/pre-migration/terraform.tfstate.d/security/terraform.tfstate"
+  IFS=$'\t' read -r btype bbucket bkey < <(jq -r '[.backend.type, .backend.config.bucket, .backend.config.key] | @tsv' "$R/.terraform/terraform.tfstate")
+  echo "backend: $btype $(mask <<<"$bbucket") $bkey"
+  [ "$btype" = s3 ]
+  [ "$bbucket" = "$BUCKET" ]
+  [ "$bkey" = "$KEY" ]
+  read -r vid sse size < <(aws s3api head-object --bucket "$BUCKET" --key "$KEY" \
+    --query '[VersionId, ServerSideEncryption, ContentLength]' --output text 2> >(mask >&2))
+  echo "object: version $vid, $sse, $size bytes"
+  [ "$sse" = AES256 ]
+  obj="$(aws s3 cp "s3://$BUCKET/$KEY" - 2> >(mask >&2))"
+  IFS=$'\t' read -r serial lineage count < <(jq -r '[.serial, .lineage, (.resources | length)] | @tsv' <<<"$obj")
+  echo "s3:         serial=$serial lineage=$lineage resources=$count"
+  echo "pre-flight: serial=$PRE_SERIAL lineage=$PRE_LINEAGE resources=$PRE_COUNT (security workspace)"
+  [ "$count" -eq "$PRE_COUNT" ] || { echo "STOP: $count resources in S3, $PRE_COUNT before" >&2; exit 1; }
+  pre="$(jq -S '{resources, outputs}' "$src")"
+  post="$(jq -S '{resources, outputs}' <<<"$obj")"
+  [ "$pre" = "$post" ] || { echo "STOP: resources or outputs differ from the security state's copy" >&2; exit 1; }
+  echo "resources and outputs: identical (jq -S), sha256 $(printf '%s\n' "$post" | sha256sum | cut -c1-16)…"
+  printf 'POST_LINEAGE=%s\nPOST_SERIAL=%s\nPOST_VERSION_ID=%s\nPOST_TIME=%s\n' \
+    "$lineage" "$serial" "$vid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$ARCHIVE/postmigration.env"
+  echo "recorded in postmigration.env: lineage $lineage, serial $serial, version $vid"
+  echo "4a PASS"
+)
+```
+
+Expect `backend: s3 cloudguard-tfstate-…NNNN packer-build/terraform.tfstate`, `AES256`,
+`serial=1` with a new lineage, `resources=13`, `resources and outputs: identical`, and
+`4a PASS`.
+
+**4b. Plan, in the default workspace, with no `TF_WORKSPACE`.** The block stops if
+`TF_WORKSPACE` is set at all, instead of overriding it: the default workspace must be selected
+by the root itself. It also stops unless the S3 backend lists only the `default` workspace.
+The plan needs only `TF_VAR_expected_account_id`: every other input has a default.
+
+```bash
+( set -euo pipefail
+  umask 077
+  [ -z "${TF_WORKSPACE+x}" ] || { echo "STOP: TF_WORKSPACE is set. Run 0a again." >&2; exit 1; }
+  export AWS_PROFILE=security-admin
+  export TF_VAR_expected_account_id="$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$TF_VAR_expected_account_id"
+  [ ! -e "$R/.terraform/environment" ] || [ "$(cat "$R/.terraform/environment")" = default ] \
+    || { echo "STOP: .terraform/environment selects $(cat "$R/.terraform/environment")" >&2; exit 1; }
+  ws="$(terraform -chdir="$R" workspace show)"
+  wl="$(terraform -chdir="$R" workspace list | tr -d ' *' | grep . | LC_ALL=C sort | tr '\n' ' ')"
+  echo "workspace: $ws; workspaces on the S3 backend: $wl"
+  [ "$ws" = default ] && [ "$wl" = "default " ] \
+    || { echo "STOP: expected only the default workspace, selected" >&2; exit 1; }
+  rc=0
+  terraform -chdir="$R" plan -input=false -no-color -detailed-exitcode > "$ARCHIVE/plan-after-migration.txt" 2>&1 || rc=$?
+  grep -E '^(No changes\.|Plan: |Error: |Warning: )|^  # ' "$ARCHIVE/plan-after-migration.txt" | mask || true
+  echo "plan exit code: $rc (0 = no changes)"
+  [ "$rc" -eq 0 ]
+)
+```
+
+Expect `workspace: default; workspaces on the S3 backend: default`, then `No changes. Your
+infrastructure matches the configuration.` and `plan exit code: 0`. That's the success check
+for this root.
+
+**If 4a or 4b fails,** don't apply anything. Record the masked output and go to step 6.
+
+#### Root 4 step 5 — Retain the local state
+
+Only after step 4 passes. Root 3's step 5, plus a check that no state file is left in the
+root. `SHA256SUMS` covers every file in the archive except the `.env` and `.txt` records.
+
+```bash
+( set -euo pipefail
+  umask 077
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  . "$ARCHIVE/preflight.env"
+  dest="$ARCHIVE/after-migration"
+  mkdir "$dest"; chmod 700 "$dest"
+  for f in terraform.tfstate terraform.tfstate.backup; do
+    if [ -e "$R/$f" ]; then
+      mv -n "$R/$f" "$dest/$f"; test ! -e "$R/$f"; chmod 600 "$dest/$f"
+      echo "moved $f: $(wc -c < "$dest/$f") bytes"
+    else
+      echo "$f: not present"
+    fi
+  done
+  left="$(find "$R" -path "$R/.terraform" -prune -o -name '*.tfstate*' -print)"
+  [ -z "$left" ] || { echo "STOP: state files still in $R: $left" >&2; exit 1; }
+  if [ -s "$dest/terraform.tfstate.backup" ]; then
+    echo "backup: $(jq -r '"serial=\(.serial) lineage=\(.lineage) resources=\(.resources | length)"' "$dest/terraform.tfstate.backup")"
+  fi
+  ( cd "$ARCHIVE" && find . -type f ! -name SHA256SUMS ! -name '*.env' ! -name '*.txt' | LC_ALL=C sort \
+      | xargs -r sha256sum > SHA256SUMS && cat SHA256SUMS )
+  n="$(terraform -chdir="$R" state list | wc -l)"
+  echo "state list from S3: $n addresses (expect $PRE_INSTANCES)"
+  [ "$n" -eq "$PRE_INSTANCES" ]
+)
+```
+
+Expect `terraform.tfstate` at 0 bytes, and `terraform.tfstate.backup` holding the promoted
+`security` state: serial 13, its lineage, 13 entries. In `SHA256SUMS`,
+`after-migration/terraform.tfstate.backup` shows the same SHA-256 as
+`pre-migration/terraform.tfstate.d/security/terraform.tfstate`, and each
+`default-workspace/` file the same as its `pre-migration/` copy. Then
+`state list from S3: 13 addresses`. Keep `$ARCHIVE`, mode 700. It goes into the next backup.
+
+#### Root 4 step 6 — Rollback (only if step 3 or 4 fails)
+
+Two halves. First the migration is undone on the promoted layout (6a–6d): one workspace on
+each side, exactly root 1's rollback. Then the promotion is undone (6e, step 1c's block). The
+root ends as step 1 found it: `security` selected, every file byte-identical to step 1's
+copies. Root 3 isn't touched. If root 3 passed, it stays on S3 and still merges, without root
+4's code ([step 7](#root-4-step-7--record-and-merge-both-roots)).
+- Don't run step 5 first, and don't apply anything.
+- If the PR has already merged, the code side is a reviewed revert (root README, rollback).
+
+**6a. Code and the promoted layout.** The checkout moves to `main`, whose root has no
+`backend.tf`. That is safe for root 3 even if it migrated: nothing runs in root 3 during this
+rollback, and the checkout returns to the branch at step 7. The migration's leftovers move
+into `$ARCHIVE/rollback-<time>/`. Step 1's copy of the `security` state becomes the root's
+`terraform.tfstate`, checked by SHA-256. The default workspace stays selected.
+
+```bash
+( set -euo pipefail
+  umask 077
+  . "$ARCHIVE/preflight.env"
+  [ -z "$(pgrep -ax terraform || true)" ] || { echo "STOP: a terraform process is running" >&2; exit 1; }
+  git restore --source=HEAD -- "$R/.terraform.lock.hcl"
+  git switch main
+  test ! -e "$R/backend.tf"
+  test ! -e "$R/terraform.tfstate.d"
+  [ ! -e "$R/.terraform/environment" ] || [ "$(cat "$R/.terraform/environment")" = default ] \
+    || { echo "STOP: .terraform/environment selects $(cat "$R/.terraform/environment")" >&2; exit 1; }
+  rb="$ARCHIVE/rollback-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir "$rb"; chmod 700 "$rb"
+  for f in terraform.tfstate terraform.tfstate.backup; do
+    if [ -e "$R/$f" ]; then
+      mv -n "$R/$f" "$rb/$f"; test ! -e "$R/$f"; chmod 600 "$rb/$f"
+      echo "moved $f to the archive: $(wc -c < "$rb/$f") bytes"
+    fi
+  done
+  cp "$ARCHIVE/pre-migration/terraform.tfstate.d/security/terraform.tfstate" "$R/terraform.tfstate"
+  test "$(sha256sum "$R/terraform.tfstate" | cut -d' ' -f1)" = "$PRE_SHA256"
+  echo "restored terraform.tfstate from the security state: serial=$PRE_SERIAL lineage=$PRE_LINEAGE entries=$PRE_COUNT, SHA-256 matches"
+)
+```
+
+**6b. Unset the S3 backend.** Root 3's 6b. Its last command waits for your answer.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(git branch --show-current)" = main
+  test ! -e "$R/backend.tf"
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  terraform -chdir="$R" init -migrate-state -input=true
+)
+```
+
+Expect `Successfully unset the backend "s3". Terraform will now operate locally.` If the S3
+object exists, expect the question with `An existing non-empty state already exists in the
+new backend`, which means "overwrite the restored local copy?". **Type `no`.** The other cases
+are as in root 3's 6b.
+
+**6c. Verify the rollback.** A plan on `main`'s code against the restored state, in the
+default workspace, with no `TF_WORKSPACE`. `main` has no account guard and this root has no
+required input, so the plan needs no `TF_VAR_*`.
+
+```bash
+( set -euo pipefail
+  umask 077
+  [ -z "${TF_WORKSPACE+x}" ] || { echo "STOP: TF_WORKSPACE is set. Run 0a again." >&2; exit 1; }
+  export AWS_PROFILE=security-admin
+  test "$(git branch --show-current)" = main
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  . "$ARCHIVE/preflight.env"
+  test "$(sha256sum "$R/terraform.tfstate" | cut -d' ' -f1)" = "$PRE_SHA256"
+  test "$(terraform -chdir="$R" workspace show)" = default
+  rc=0
+  terraform -chdir="$R" plan -input=false -no-color -detailed-exitcode > "$ARCHIVE/plan-after-rollback.txt" 2>&1 || rc=$?
+  grep -E '^(No changes\.|Plan: |Error: |Warning: )|^  # ' "$ARCHIVE/plan-after-rollback.txt" | mask || true
+  echo "plan exit code: $rc (0 = no changes)"
+  [ "$rc" -eq 0 ]
+)
+```
+
+If 6c shows the same changes as 4b, they are drift in AWS from before this PR. Record it, and
+continue.
+
+**6d. Remove the S3 object, only if this run created it.** Root 3's 6d, compared against
+step 1's copy of the `security` state.
+
+```bash
+( set -euo pipefail
+  export AWS_PROFILE=security-admin
+  test "$(aws sts get-caller-identity --query Account --output text)" = "$CLOUDGUARD_SECURITY_ACCOUNT_ID"
+  . "$ARCHIVE/preflight.env"
+  if ! out="$(aws s3api head-object --bucket "$BUCKET" --key "$KEY" 2>&1)"; then
+    [[ "$out" == *"(404)"* ]] || { echo "STOP: head-object: $(mask <<<"$out")" >&2; exit 1; }
+    echo "no S3 object at $KEY: nothing to remove"; exit 0
+  fi
+  obj="$(aws s3 cp "s3://$BUCKET/$KEY" - 2> >(mask >&2))"
+  lineage="$(jq -r .lineage <<<"$obj")"
+  if [ -e "$ARCHIVE/postmigration.env" ]; then
+    . "$ARCHIVE/postmigration.env"
+    [ "$lineage" = "$POST_LINEAGE" ] \
+      || { echo "STOP: S3 lineage $lineage isn't the one 4a recorded ($POST_LINEAGE). Don't delete it." >&2; exit 1; }
+    echo "this run's object: lineage $lineage matches postmigration.env"
+  else
+    pre="$(jq -S '{resources, outputs}' "$ARCHIVE/pre-migration/terraform.tfstate.d/security/terraform.tfstate")"
+    post="$(jq -S '{resources, outputs}' <<<"$obj")"
+    count="$(jq '.resources | length' <<<"$obj")"
+    [ "$count" -eq "$PRE_COUNT" ] && [ "$pre" = "$post" ] \
+      || { echo "STOP: no postmigration.env, and the S3 object's content isn't the security state. Don't delete it." >&2; exit 1; }
+    echo "this run's object: no postmigration.env; resources and outputs identical to the security state's copy"
+  fi
+  aws s3api delete-object --bucket "$BUCKET" --key "$KEY" --query '[DeleteMarker, VersionId]' --output text 2> >(mask >&2)
+  echo "current objects under ${KEY%/*}/: $(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "${KEY%/*}/" \
+    --query 'Contents[].Key' --output text 2> >(mask >&2))"
+)
+```
+
+Expect a `this run's object: …` line, `True` with the delete marker's version ID, and
+`current objects under packer-build/: None`.
+
+**6e. Undo the promotion.** Run [step 1c's block](#root-4-step-1c--undo-the-promotion), on
+`main`. Expect `workspace: security` and `1c PASS`.
+
+**6f. Close the attempt.** Nothing is deleted.
+
+```bash
+mv -n "$ARCHIVE" "$ARCHIVE.rolled-back-$(date -u +%Y%m%dT%H%M%SZ)" && ls -d "$ARCHIVE".rolled-back-*
+```
+
+Record the rollback (step 7): the failed step and its masked output, 6b's prompt and answer,
+6c's result, 6d's delete marker and 1c's result.
+
+#### Root 4 step 7 — Record and merge (both roots)
+
+Only after the session ended in one of these two ways:
+- **both roots passed** step 4 and ran step 5
+- **root 3 passed and root 4 was rolled back** (6a–6f, or 1c and 6f)
+
+If root 3 failed, there is nothing to merge: record its rollback and stop.
+1. Record in [CURRENT_STATE.md](CURRENT_STATE.md), masked:
+   - the authorization, and the backup: file name, date, verification, and the
+     `manual-backups/` upload with its SHA-256 prefix
+   - which profile ran each step
+   - per root: step 1's lines (root 4: all four files and the workspace), root 4's 1b lines,
+     step 2's time and prompt, `lockcheck PASS`, 4a's lines with the new lineage, serial and
+     version ID, 4b's `No changes.` and exit code 0 (root 4: `workspace: default` and the
+     S3 workspace list), and step 5's moved files, sizes and `SHA256SUMS`
+2. Update the documents that still call these roots' state local:
+   - CURRENT_STATE: the state table, both entries under "Components in code", and the
+     notes on reading Packer outputs, which say "until root 4's migration"
+   - [ARCHITECTURE.md](ARCHITECTURE.md): the "Remote state backend" row in section 1.1, the
+     current-state note on the `security` workspace, and section 2.5
+   - this section's status and the table of roots, and both root READMEs' status
+   - D-026's consequences: roots 3 and 4 migrated, with the date
+   - the ROADMAP 2A.3 follow-ups, and `README.md`
+3. **If root 4 was rolled back,** revert its code on the branch before you commit, so that no
+   `backend.tf` with local state merges. Root 3's changes stay.
+
+   ```bash
+   ( set -euo pipefail
+     git switch "$BRANCH"
+     git rm -q terraform/packer-build/backend.tf
+     git restore --source=main --staged --worktree -- terraform/packer-build/providers.tf \
+       terraform/packer-build/variables.tf terraform/packer-build/network.tf \
+       terraform/packer-build/packer-execution-role.tf
+     test ! -e terraform/packer-build/backend.tf
+     git diff --cached --stat
+   )
+   ```
+
+   In the same commit, put back `TF_WORKSPACE=security` and the local state in the lines
+   that use `packer-build`: this RUNBOOK's sections 0, M, 1a and 1b and its quick reference,
+   and CURRENT_STATE's notes on reading Packer outputs. Mark root 4 "rolled back" in this
+   section, in the table of roots and in its README. The README and these blocks stay for
+   the next attempt.
+4. Commit on `feat/2a3-migrate-security-roots`, push, and open the PR. Merge when all eight CI
+   checks pass. **Merge only after step 4 passed for every root whose `backend.tf` is in the
+   PR.**
+5. After the merge, `git switch main && git pull`. This checkout stays on the S3 backends.
+   Another checkout runs the init in each root's README.
+
+Next is the [desktop decommission checklist](CURRENT_STATE.md#desktop-decommission-checklist-follow-up-after-roots-3-and-4-merge),
+a follow-up after the merge, and separately the recovery drill on `wazuh-project`.
+
 ---
 
 ## 0. Prerequisites
@@ -3186,7 +4358,7 @@ version exists yet, so the drill has to write the first one itself.
 | Terraform `>= 1.7.0` | `terraform version` | **`1.17.2`** was used for the December 3, 2026 Lab plan, apply, and teardown. `v1.16.1` was the September 2026 workstation version and is historical. |
 | Packer `>= 1.9` (Amazon plugin `github.com/hashicorp/amazon v1.8.2`) | `packer version` | **verified — installed; `packer init`/`validate` pass** |
 | CLI profiles for the three accounts (IAM Identity Center) | `aws sts get-caller-identity` per profile | `cloudguard-admin` (Management), `security-admin` / `security` (Security), `lab-admin` / `lab` (Lab). See the permission-set mapping below. Phase 2A.1 adds the read-only `cloudguard-readonly-mgmt`, `cloudguard-readonly-security`, and `cloudguard-readonly-lab` profiles. |
-| Packer execution-role ARN (PB-4 / [DECISIONS.md](DECISIONS.md) D-013) | `TF_WORKSPACE=security terraform -chdir=terraform/packer-build output -raw packer_execution_role_arn` (required Packer var, no default) | created by the Security `terraform apply`; Packer assumes it via `assume_role` |
+| Packer execution-role ARN (PB-4 / [DECISIONS.md](DECISIONS.md) D-013) | `AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/packer-build output -raw packer_execution_role_arn` (required Packer var, no default). The state is on the S3 backend, default workspace, after root 4 of the [Phase 1 state migration](#phase-1-state-migration). | created by the Security `terraform apply`; Packer assumes it via `assume_role` |
 | Lab account ID (cross-account AMI share — D-015) | `PKR_VAR_lab_account_id` (required Packer var, no default; non-secret account metadata) | operator-supplied at build time |
 | Docker (only if publishing Wazuh images locally — blocker B2) | `docker version` | not required for the AMI build |
 
@@ -3239,7 +4411,9 @@ test are operator-reported. Step 8 published and verified the Wazuh 4.14.7 artif
 
 ```bash
 # 1. Persistent Packer build infrastructure in Security — COMPLETE, live verified.
-AWS_PROFILE=security-admin TF_WORKSPACE=security terraform -chdir=terraform/packer-build output
+#    State: Security's S3 state bucket, default workspace (Phase 1 state migration, root 4).
+#    It was the local security workspace until then.
+AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/packer-build output
 
 # 2. Security AMI ami-0c65176e77736e736 — available in us-east-2.
 #    The bake and earlier smoke test are operator-reported. See section 1b for future builds.
@@ -3278,10 +4452,13 @@ AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh
 ```
 
 > **Terraform state.** Verify the AWS account with STS and pin the workspace independently.
-> The Security Packer root uses `security`. The Security artifact root uses `default`, and
-> both Security roots use `security-admin`. The Lab identity root uses `lab-admin` with
-> its own `default` state. Preserve these states, `.terraform/`, and the retired Management
-> state backups. The historical Management AMI `ami-0b1bf8942dfc0daf1` and snapshot
+> Every root here uses the `default` workspace on its account's S3 state bucket (D-026), once
+> its [Phase 1 state migration](#phase-1-state-migration) has run. Until root 4's migration,
+> the Security Packer root used the local `security` workspace; never set
+> `TF_WORKSPACE=security` for it after that. Both Security roots use `security-admin`, and
+> the Lab identity root uses `lab-admin`. Each migration archives the root's local state
+> files and the retired Management state backups outside the repository: keep the archives
+> until an encrypted backup in `manual-backups/` holds them (D-030). The historical Management AMI `ami-0b1bf8942dfc0daf1` and snapshot
 > `snap-06190f206958fd70a` remain available for rollback. See the
 > [state map](CURRENT_STATE.md#aws-accounts-workspaces-and-local-state) for exact paths.
 >
@@ -3301,22 +4478,29 @@ AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/wazuh
 # Security — deliberate, one-off). It creates the build VPC/subnet/IGW/route/SG/instance
 # profile AND the Packer execution role — the persistent role Packer uses thereafter.
 terraform -chdir=terraform/packer-build fmt -check
-terraform -chdir=terraform/packer-build init       # selects hashicorp/aws 6.57.1 (committed lock file)
+# init: the S3 backend, as in terraform/packer-build/README.md ("Init after the migration").
+# It uses the committed lock file (hashicorp/aws 6.57.1), without -upgrade.
 terraform -chdir=terraform/packer-build validate
-AWS_PROFILE=security-admin TF_WORKSPACE=security terraform -chdir=terraform/packer-build apply
-AWS_PROFILE=security-admin TF_WORKSPACE=security terraform -chdir=terraform/packer-build output
+AWS_PROFILE=security-admin TF_WORKSPACE=default TF_VAR_expected_account_id="$CLOUDGUARD_SECURITY_ACCOUNT_ID" \
+  terraform -chdir=terraform/packer-build apply
+AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=terraform/packer-build output
 ```
 
-- The persistent stack is applied in the Security `security` workspace. Verify STS
-  resolves to Security before running Terraform. Use `security-admin` for any authorized
-  changes to this root.
+- The persistent stack's state is in Security's S3 state bucket, key
+  `packer-build/terraform.tfstate`, default workspace, after root 4 of the
+  [Phase 1 state migration](#phase-1-state-migration). Before it, the stack was applied in
+  the local `security` workspace. The account guard needs `TF_VAR_expected_account_id`: a
+  plan or apply in any other account fails. Verify STS resolves to Security before running
+  Terraform. Use `security-admin` for any authorized changes to this root.
 - The execution role has **no** permission over its own IAM role or the build
   VPC/subnet/IGW/SG/route table (bootstrap boundary, D-013) — which is why the `apply`
   uses `security-admin`, not the execution role. Routine `packer build`s (step 1b) run as
   `security` and do **not** touch this root.
 - This root is **persistent supporting infrastructure** — do **not** `terraform destroy` it
   as part of the Wazuh runtime deploy→test→validate→destroy cycle
-  ([DECISIONS.md](DECISIONS.md) D-012).
+  ([DECISIONS.md](DECISIONS.md) D-012). `prevent_destroy` on the build VPC, the subnet and
+  the Packer execution role makes a destroy, or a change that replaces one of them, fail at
+  plan time ([README](../terraform/packer-build/README.md)).
 - Cost: VPC, subnet, Internet Gateway, route table, security group and IAM only — **no
   hourly or data-processing charge**. Cost is incurred only by the ephemeral builder Packer
   creates during a build.
@@ -3332,7 +4516,7 @@ and `PKR_VAR_lab_account_id` are required (no defaults).
 aws sso login --profile security          # CloudGuardOperator in Security — no admin
 cd packer
 
-export PKR_VAR_packer_execution_role_arn="$(AWS_PROFILE=security-admin TF_WORKSPACE=security terraform -chdir=../terraform/packer-build output -raw packer_execution_role_arn)"
+export PKR_VAR_packer_execution_role_arn="$(AWS_PROFILE=security-admin TF_WORKSPACE=default terraform -chdir=../terraform/packer-build output -raw packer_execution_role_arn)"
 export PKR_VAR_lab_account_id="${CLOUDGUARD_LAB_ACCOUNT_ID:?Load .env.local first}"
 
 packer fmt -check .
@@ -3845,9 +5029,9 @@ telemetry ingestion, retention, and Athena usage. [Cost philosophy](PROJECT_CHAR
 
 | What | Where / value |
 | --- | --- |
-| Terraform root — Packer build network (persistent, **Security**, D-012/D-014) | [terraform/packer-build/](../terraform/packer-build/) — `security-admin` to apply — **live verified in workspace `security`** |
+| Terraform root — Packer build network (persistent, **Security**, D-012/D-014) | [terraform/packer-build/](../terraform/packer-build/) — `security-admin` to apply — **live verified**. State: the S3 backend's `default` workspace, after root 4 of the [Phase 1 state migration](#phase-1-state-migration). It was the local `security` workspace. |
 | Terraform root — Lab runtime IAM identity (persistent, **Lab**, D-018) | [terraform/wazuh-runtime-identity/](../terraform/wazuh-runtime-identity/) — **applied and verified** in Lab workspace `default` |
-| Terraform root — ECR + S3 artifact layer + cross-account policies (persistent, **Security**, D-016/D-018) | [terraform/wazuh-artifacts/](../terraform/wazuh-artifacts/) — **applied and verified** in Security's `default` workspace. Three images and 14 objects are published and verified. |
+| Terraform root — ECR + S3 artifact layer + cross-account policies (persistent, **Security**, D-016/D-018) | [terraform/wazuh-artifacts/](../terraform/wazuh-artifacts/) — **applied and verified** in Security's `default` workspace. Three images and 14 objects are published and verified. State: the S3 backend, after root 3 of the [Phase 1 state migration](#phase-1-state-migration). |
 | Terraform root — Wazuh runtime (disposable, **Lab**, D-006/D-014/D-017/D-019) | [terraform/wazuh-project/](../terraform/wazuh-project/) — **deployed, validated, and removed** in Lab `default`. Consumes the existing IAM instance profile, ECR registry, and S3 bucket via explicit inputs. |
 | Packer build (golden AMI, **Security**; shared to Lab per D-015) | [packer/](../packer/) — `security` profile; `PKR_VAR_packer_execution_role_arn` + `PKR_VAR_lab_account_id` required — **AMI availability and Lab share verified**. The bake and Lab smoke test are operator-reported. |
 | Runtime bootstrap (user-data) | [terraform/wazuh-project/scripts/install-wazuh.sh.tftpl](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) — ECR registry now comes from `${ecr_registry}` (Terraform), not `aws sts get-caller-identity` (D-017) |
