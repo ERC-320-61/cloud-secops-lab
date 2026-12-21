@@ -6,8 +6,12 @@
 > apply, D-029 is recorded as "Accepted, applied <date>", as D-028 was.
 > The Terraform code comes in a separate PR, after the operator checks in
 > [section 8](#8-operator-checks). The apply needs its own authorization, and it waits for the
-> Phase 1 state migration and the code PR
+> state migration of the Lab Phase 1 roots ([7.1](#71-rollout)) and the code PR
 > ([CURRENT_STATE](../CURRENT_STATE.md#exact-next-logical-task)).
+> **Amended 2026-12-21 (architect):** `wazuh-project`'s state is empty, so a no-change plan
+> can't happen there. For that root, R-6 and the 7.1 precondition are "on the S3 backend,
+> and its migration step 4b (empty-state check) passed". `wazuh-runtime-identity` keeps the
+> no-change plan.
 >
 > Builds on [D-023](../DECISIONS.md#d-023--organization-ou-structure-and-workload-placement)
 > (OUs, `FullAWSAccess` kept, deny-only guardrails, Sandbox pilot),
@@ -74,7 +78,7 @@ Each step needs its own authorization and its own allow, deny and regression rec
 
 | Target | When | Policies | What must be true first |
 | --- | --- | --- | --- |
-| **Sandbox OU (Lab)** | 2A.7 pilot | baseline, region, root ([section 4](#4-packaging)) | D-029 Accepted (done, 2026-12-16). The code PR merged. The Phase 1 state migration of the Lab roots is done, so a no-change `terraform plan` can serve as regression evidence. The operator checks in [section 8](#8-operator-checks) are recorded. |
+| **Sandbox OU (Lab)** | 2A.7 pilot | baseline, region, root ([section 4](#4-packaging)) | D-029 Accepted (done, 2026-12-16). The code PR merged. The Phase 1 state migration of the Lab roots is done, so R-6 can serve as regression evidence: a no-change `terraform plan` in `wazuh-runtime-identity`, and for `wazuh-project` (empty state) the S3 backend with its migration step 4b passed. The operator checks in [section 8](#8-operator-checks) are recorded. |
 | **Sandbox OU, wave 2** | After the 2A.3 account-settings follow-up has applied the settings in Lab | account-settings ([G6](#g6--protect-account-level-public-access-settings-deferred)) | The settings are on in Lab, or attaching would block applying them. Pilot wave 1 is recorded as complete. |
 | **Workloads OU** (inherited by NonProduction and Production) | 2A.8, before any account is created under it (D-023: "created directly into their target OUs with the validated baseline guardrails already attached") | baseline and root, **attached once here** ([Q10](#9-architect-decisions-2026-12-16)) | Pilot wave 1 is recorded as complete. The D-028 trust step (2A.8 step 1) and the rest of the 2A.8 account baseline run through `OrganizationAccountAccessRole` ([Q8](#9-architect-decisions-2026-12-16)), which [G3](#g3--protect-organizationaccountaccessrole-and-its-d-028-trust) and G4 already exempt. |
 | **NonProduction OU** (Development, QA) | Region only, per leaf OU ([Q10](#9-architect-decisions-2026-12-16)), after the `us-east-1` decision ([Q3](#9-architect-decisions-2026-12-16), deferred to 2A.8/Phase 5) | region | **SprintOps runs entirely in `us-east-1`** ([inventory](../CURRENT_STATE.md#management-workload-inventory-2026-12-07)). The architect's lean: SprintOps redeploys to `us-east-2` when it moves to Development, so NonProduction can take the same region policy as Sandbox. |
@@ -558,7 +562,7 @@ that could, in principle, affect the item.
 | **Org trail** (D-025) and delivery | none in the pilot | The trail and its bucket are outside Sandbox. Delivery uses the CloudTrail service principal. | Every test's trail check finds the Lab events (step 6.4). Read-only `describe-trails` from Lab (R-5). |
 | **Identity Center access** in Lab: `LabOperator`, `AdministratorAccess`, `CloudGuardReadOnly` | G4 | The instance is in `us-east-2`. Sign-in and credential retrieval run there. `sts` is exempt. | R-0: `sts get-caller-identity` and one `us-east-2` read under `lab`, `lab-admin` and `cloudguard-readonly-lab` |
 | **Service-linked roles** | all | SCPs don't affect service-linked roles **[O3]**: their actions run outside the guardrails. A principal that *creates* one (`iam:CreateServiceLinkedRole`) is still subject to SCPs, and IAM is exempt from G4. | No test needed. Recorded as a documented fact. |
-| **Terraform state** (D-026) for the Lab roots | G4 | The bucket and lock file are in `us-east-2`. | R-6: a no-change `plan` after migration |
+| **Terraform state** (D-026) for the Lab roots | G4 | The bucket and lock file are in `us-east-2`. | R-6: a no-change `plan` in `wazuh-runtime-identity` after its migration. `wazuh-project`'s state is empty, so for it: on the S3 backend, with its migration step 4b passed. |
 
 ---
 
@@ -735,7 +739,7 @@ read). The dry-runs launch into Lab's default VPC.
 | R-3 | `lab` | `aws ssm describe-instance-information --region us-east-2 --query 'length(InstanceInformationList)'` | `0`, with no error (no runtime exists) |
 | R-4 | `cloudguard-readonly-lab` | `aws iam simulate-principal-policy --policy-source-arn <wazuh-ec2-role ARN> --action-names ecr:BatchGetImage s3:GetObject --resource-arns <one repository ARN> <one artifact object ARN>` (`${SECURITY}` from `.env.local`, masked output) | `allowed` for both. This shows the identity side only; Security's resource policies are unchanged. |
 | R-5 | `cloudguard-readonly-lab` | `aws cloudtrail describe-trails --region us-east-2 --query 'trailList[].[Name,IsOrganizationTrail]'` | `cloudguard-org-trail`, `true` |
-| R-6 | after each Lab root's state migration | `terraform plan` in `wazuh-runtime-identity`, then in `wazuh-project` (`lab-admin`, account guard set) | `No changes.` |
+| R-6 | after each Lab root's state migration | `wazuh-runtime-identity`: `terraform plan` (`lab-admin`, account guard set). `wazuh-project`: no plan. Its state is empty, so a plan proposes the whole runtime and can't show `No changes.` Check that the root is on the S3 backend and that its migration step 4b, the empty-state check ([RUNBOOK](../RUNBOOK.md#root-2-step-4--verify)), passed. | `wazuh-runtime-identity`: `No changes.` `wazuh-project`: the migration record shows the S3 backend and `4b PASS`. |
 | R-7 | at the next authorized runtime deploy (not part of 2A.7) | The deploy itself, an SSM session, the ECR and S3 pulls, and `aws ec2 modify-instance-metadata-options --dry-run --instance-id $ID --http-tokens optional` | Deploy and validation pass. The dry-run returns `UnauthorizedOperation`, the live G7 test for existing instances. |
 
 ### 6.3 Ordering
@@ -744,7 +748,8 @@ read). The dry-runs launch into Lab's default VPC.
    G7 and G8, and R-0 to R-5.
 2. Wave 1b, attach `cloudguard-region-us-east-2`. Run G4 and R-0 to R-5 again.
 3. R-6 once the Lab roots have migrated. Per the authorization order, migration comes before
-   the 2A.7 apply, so R-6 runs right after wave 1b.
+   the 2A.7 apply, so R-6's `wazuh-runtime-identity` plan runs right after wave 1b.
+   `wazuh-project`'s part is its migration record: the S3 backend, and step 4b passed.
 
 ### 6.4 Trail evidence
 
@@ -775,7 +780,10 @@ All steps run from Management under `cloudguard-admin`, which SCPs never constra
    - The operator checks recorded, with OC-5's services reconciled against G4's exemption
      list in the code PR.
    - The code PR merged with CI green.
-   - The Lab Phase 1 roots migrated, with no-change plans.
+   - The Lab Phase 1 roots migrated:
+     - `wazuh-runtime-identity` with a no-change plan
+     - `wazuh-project`, whose state is empty, on the S3 backend, with its migration step 4b
+       (the empty-state check) passed
    - Explicit authorization for the apply.
 1. **Init.**
    `terraform -chdir=terraform/organization/scps init -reconfigure -input=false -backend-config="$BOOT/backend.management.hcl" -backend-config="key=organization/scps/terraform.tfstate"`,

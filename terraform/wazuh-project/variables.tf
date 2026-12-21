@@ -125,3 +125,19 @@ variable "wazuh_runtime_instance_profile_name" {
   description = "Name of the Wazuh EC2 instance profile, from terraform/wazuh-runtime-identity output `wazuh_runtime_instance_profile_name`. Required — no default. This root does not create its own IAM role (D-018)."
   type        = string
 }
+
+
+############################################################
+# Account guard (D-026 / 2A.3): Lab account only.
+# Supply TF_VAR_expected_account_id="$CLOUDGUARD_LAB_ACCOUNT_ID".
+############################################################
+
+variable "expected_account_id" {
+  description = "12-digit Lab account ID. The provider refuses to run in any other account. Required, no default."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
+  }
+}
