@@ -1298,8 +1298,10 @@ repositories and bucket contain the verified B2/B3 artifacts.
     (D-026, [RUNBOOK prerequisite](RUNBOOK.md#per-root-procedure)). They were made with gpg
     (AES-256, symmetric) on the desktop and copied to USB. Root 2's off-machine copy was
     still pending after its run.
-  - The 2026-12-06 backup can't be decrypted: its passphrase wasn't retained. The
-    2026-12-17 backup is the baseline: its decrypt was verified on 2026-12-21.
+  - The 2026-12-06 backup's `.gpg` couldn't be decrypted: its passphrase wasn't retained.
+    The 2026-12-17 backup was then the baseline: its decrypt was verified on 2026-12-21.
+    (On 2026-12-21 PT the 2026-12-06 plaintext was found and put in the decommission
+    backup; see the consequences.)
   - After roots 3 and 4, the desktop stops holding Terraform state
     ([decommission checklist](CURRENT_STATE.md#desktop-decommission-checklist-follow-up-after-roots-3-and-4-merge)).
     The backups need a home that depends on neither the desktop nor one USB device.
@@ -1338,9 +1340,19 @@ repositories and bucket contain the verified B2/B3 artifacts.
   - Uploaded and verified by streamed SHA-256 on 2026-12-21: the 2026-12-17 baseline
     (`ec2a39e3…`) and the 2026-12-21 backup (`f951b895…`), root 2's
     ([record](CURRENT_STATE.md#phase-1-state-migration-root-2-migrated-and-verified-2026-12-21)).
-    The 2026-12-06 backup is not a recovery point.
+    The 2026-12-06 `.gpg` was not a recovery point; its plaintext is in the decommission
+    backup below.
   - Uploaded and verified the same way before roots 3 and 4 (2026-12-21 PT):
     `cloudguard-state-backup-20261222T000244Z.tar.gz.gpg` (`e3ec3408…`)
     ([record](CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21)).
     A repeat upload of it was refused by the never-overwrite check, as intended.
+  - Uploaded and verified the same way at the desktop decommission (2026-12-21 PT):
+    `cloudguard-decommission-backup-20261222T034605Z.tar.gz.gpg`, 365 files, 297107143
+    bytes (`c7124e81…`), made by `tar` piped into `gpg` with no plaintext on disk and
+    verified by decrypting and listing all 365 files
+    ([record](CURRENT_STATE.md#desktop-decommission-completed-2026-12-21)). It holds the
+    former local state of all four Phase 1 roots and the plaintext of the 2026-12-06
+    backup, so that backup's contents are recovered; its unreadable `.gpg` was deleted.
+    `manual-backups/` now holds four objects: the 2026-12-17, 2026-12-21 and 2026-12-22
+    UTC (`000244Z`) state backups and this one. The workstations keep no local copy.
   - If a later decision gives the bucket a KMS key (D-026), new uploads use it.

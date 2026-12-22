@@ -30,6 +30,9 @@ git log --oneline -10
 git diff            # understand any existing working-tree changes before touching them
 ```
 
+To set up a workstation, follow [docs/WORKSTATION_SETUP.md](docs/WORKSTATION_SETUP.md) and run
+`scripts/check_workstation.sh` (read-only; no AWS call without `--aws`).
+
 And read the implementation files relevant to your task, primarily under
 [terraform/wazuh-project/](terraform/wazuh-project/) and [packer/](packer/).
 
