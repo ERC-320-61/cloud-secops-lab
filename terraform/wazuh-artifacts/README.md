@@ -15,11 +15,13 @@ disposable runtime, `terraform/wazuh-project/`, consumes this root's outputs
 ([D-018](../../docs/DECISIONS.md#d-018--break-the-wazuh-artifacts--wazuh-project-circular-dependency-with-a-persistent-lab-identity-root)).
 
 > **Status.** Applied and verified in Security on 2026-11-22 (ten resources, `default`
-> workspace). The Wazuh 4.14.7 images and bundle were published on 2026-11-30. **Migration
-> to the D-026 S3 backend: prepared (PR), not yet run**
-> ([procedure](../../docs/RUNBOOK.md#root-3--terraformwazuh-artifacts-security)). Until
-> that run, the state is still the local `terraform.tfstate`. Any change here is a
-> separately authorized operator task.
+> workspace). The Wazuh 4.14.7 images and bundle were published on 2026-11-30. **Migrated to
+> the D-026 S3 backend on 2026-12-21 PT (2026-12-22 UTC), verified:** the S3 state holds the
+> same resources and outputs as the local state did, and `terraform plan` shows no changes
+> ([record](../../docs/CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21),
+> [procedure](../../docs/RUNBOOK.md#root-3--terraformwazuh-artifacts-security)). The live
+> state is the S3 object. The former local files are archived outside the repository. Any
+> change here is a separately authorized operator task.
 
 ## Lifecycle and state
 

@@ -1024,11 +1024,15 @@ repositories and bucket contain the verified B2/B3 artifacts.
     success check was the empty-state check (RUNBOOK root 2 step 4b), not a no-change plan.
     The recovery drill on this root has to write the first state version itself. The
     decision is unchanged.
-  - Phase 1 roots 3 and 4, `wazuh-artifacts` and `packer-build` (Security), are prepared
-    in one code PR (2026-12-21), to run in one session after one backup. Root 4 promotes
-    its `security` workspace state to the default workspace before the migration, and
-    archives the empty Management `default` state without migrating it, as decided above
-    ([RUNBOOK](RUNBOOK.md#roots-3-and-4--the-security-roots-one-pr-and-one-session)).
+  - Phase 1 roots 3 and 4, `wazuh-artifacts` and `packer-build` (Security), migrated on
+    2026-12-21 PT (2026-12-22 UTC), from one code PR, in one session after one backup, each
+    with a no-change plan; see
+    [CURRENT_STATE](CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21).
+    Root 4 first promoted its `security` workspace state to the default workspace, and
+    archived the empty Management `default` state and its two backups without migrating
+    them, as decided above
+    ([RUNBOOK](RUNBOOK.md#roots-3-and-4--the-security-roots-one-pr-and-one-session)). With
+    them, all four Phase 1 roots are on the D-026 backends. The decision is unchanged.
   - The encrypted manual backups that each migration needs are stored in Security's state
     bucket under `manual-backups/`
     ([D-030](#d-030--encrypted-manual-state-backups-in-securitys-state-bucket)).
@@ -1335,4 +1339,8 @@ repositories and bucket contain the verified B2/B3 artifacts.
     (`ec2a39e3…`) and the 2026-12-21 backup (`f951b895…`), root 2's
     ([record](CURRENT_STATE.md#phase-1-state-migration-root-2-migrated-and-verified-2026-12-21)).
     The 2026-12-06 backup is not a recovery point.
+  - Uploaded and verified the same way before roots 3 and 4 (2026-12-21 PT):
+    `cloudguard-state-backup-20261222T000244Z.tar.gz.gpg` (`e3ec3408…`)
+    ([record](CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21)).
+    A repeat upload of it was refused by the never-overwrite check, as intended.
   - If a later decision gives the bucket a KMS key (D-026), new uploads use it.

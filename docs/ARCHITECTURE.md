@@ -33,7 +33,8 @@ layer, **Security** account, [DECISIONS.md](DECISIONS.md) D-016) — plus one Pa
 All four keep their state in the owning account's D-026 state bucket.
 
 > **Phase 1 account foundation (historical D-014).** The persistent Packer build stack is live in Security
-> (`security` workspace), and the private golden AMI `ami-0c65176e77736e736` is available
+> (state on Security's S3 backend, default workspace, since 2026-12-21; it was the local
+> `security` workspace), and the private golden AMI `ami-0c65176e77736e736` is available
 > to Lab in `us-east-2`. Management's legacy Packer stack was retired on November 22, 2026.
 > The historical AMI and snapshot remain in Management. The persistent Lab IAM identity,
 > Security artifact infrastructure, and Lab access policies are live verified. B2 and B3
@@ -68,7 +69,7 @@ All four keep their state in the owning account's D-026 state bucket.
 | EC2 user-data bootstrap | **Validated in Lab** | [Bootstrap](../terraform/wazuh-project/scripts/install-wazuh.sh.tftpl) verified the S3 bundle, pulled pinned images, generated certificates and credentials, and started Compose. [Lab evidence](CURRENT_STATE.md#december-3-lab-runtime-deployment) |
 | Wazuh Compose and configuration artifact set | **Published and verified** | [Wazuh source tree](../wazuh/). Security hosts the 14 objects. The generator has networking disabled, and the dashboard binds to loopback for SSM. |
 | Terraform outputs (runtime root) | **Captured from Lab state** | [Instance ID, SSM command, and security group ID](CURRENT_STATE.md#december-3-lab-runtime-deployment). |
-| Remote state backend | **Partly migrated** | D-026 S3 backends are live in Security, Lab and Management (2026-12-07). Both Lab roots are on the Lab bucket: `terraform/wazuh-runtime-identity/` since 2026-12-17 (UTC), verified with a no-change plan, and `terraform/wazuh-project/` since 2026-12-21 (UTC), verified with the empty-state check (no state object yet). `wazuh-artifacts` and `packer-build` (Security) still use local state (git-ignored) until their own authorized migration, prepared in one PR on 2026-12-21. |
+| Remote state backend | **Migrated (all four Phase 1 roots)** | D-026 S3 backends are live in Security, Lab and Management (2026-12-07). Both Lab roots are on the Lab bucket: `terraform/wazuh-runtime-identity/` since 2026-12-17 (UTC), verified with a no-change plan, and `terraform/wazuh-project/` since 2026-12-21 (UTC), verified with the empty-state check (no state object yet). Both Security roots are on the Security bucket since 2026-12-21 PT (2026-12-22 UTC), each verified with a no-change plan: `terraform/wazuh-artifacts/`, and `terraform/packer-build/`, whose `security` workspace state was promoted to the default workspace. The retired Management `packer-build` state was archived, not migrated. [Record](CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21) |
 | Runtime lifecycle (`terraform/wazuh-project/`) | **Validated in Lab** | The two reviewed saved plans created and then removed the same 13 resources. Runtime state is empty, on the Lab S3 backend since 2026-12-21 (UTC). |
 
 **Packer build network** ([terraform/packer-build/](../terraform/packer-build/), [DECISIONS.md](DECISIONS.md) D-012) — **applied in AWS; exercised by a successful `packer build`**:
@@ -373,16 +374,17 @@ shared build and artifact infrastructure, central logs and retained data, requir
 production monitoring, and production workloads. Wazuh runtime and test systems in
 Lab are disposable. Development and QA deployments can be temporary where practical.
 Maintain independent account, role, and state scope for the Lab runtime teardown. Preserve
-the Phase 1 roots, local state, and apply order. Phase 2A.3 (IaC safety baseline) must
+the Phase 1 roots, their state, and apply order. Phase 2A.3 (IaC safety baseline) must
 deliver a verified off-machine state backup, the state backend and recovery design, and
-baseline CI before any new Phase 2A Terraform root is applied. State migration is a
-separately authorized task. [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)
+baseline CI before any new Phase 2A Terraform root is applied. The Phase 1 state migration
+ran as separately authorized tasks. [D-026](DECISIONS.md#d-026--per-account-terraform-state-backends)
 defines the target: one versioned `cloudguard-tfstate-<account-id>` bucket per account with
 native S3 locking, created by `terraform/bootstrap/state-backend/`. Those buckets exist in
-Security, Lab, and Management (2026-12-07). Both Lab roots moved to the Lab bucket:
-`terraform/wazuh-runtime-identity/` on 2026-12-17 and `terraform/wazuh-project/` on 2026-12-21
-(UTC). The two Security roots stay on local state until their separately authorized
-migration. [D-021](DECISIONS.md#d-021--separate-persistent-and-temporary-infrastructure)
+Security, Lab, and Management (2026-12-07). All four Phase 1 roots now use them. Both Lab
+roots moved to the Lab bucket: `terraform/wazuh-runtime-identity/` on 2026-12-17 and
+`terraform/wazuh-project/` on 2026-12-21 (UTC). Both Security roots, `terraform/wazuh-artifacts/`
+and `terraform/packer-build/`, moved to the Security bucket on 2026-12-21 PT (2026-12-22 UTC).
+[D-021](DECISIONS.md#d-021--separate-persistent-and-temporary-infrastructure)
 
 Cost controls include AWS Budgets, Cost Explorer, cost allocation tags, separate
 persistent and temporary usage views, telemetry volume checks, S3 retention and

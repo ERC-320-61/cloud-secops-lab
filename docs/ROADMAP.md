@@ -222,7 +222,8 @@ backup is verified, the backend design and live backends are in place, and CI is
   [Record](CURRENT_STATE.md#d-026-state-backends-bootstrapped-2026-12-07)
 
 **2A.3 follow-ups.** Each is a separately authorized task. None of them blocks 2A.4.
-- [ ] Phase 1 state migration, one root at a time. **Root 1, `wazuh-runtime-identity`
+- [x] Phase 1 state migration, one root at a time. **Complete (2026-12-21): all four Phase 1
+  roots are on the D-026 S3 backends.** **Root 1, `wazuh-runtime-identity`
   (Lab): migrated and verified on 2026-12-17 (UTC)**
   ([record](CURRENT_STATE.md#phase-1-state-migration-root-1-migrated-and-verified-2026-12-17)).
   **Root 2, `wazuh-project` (Lab): migrated and verified on 2026-12-21 (UTC)**
@@ -230,28 +231,29 @@ backup is verified, the backend design and live backends are in place, and CI is
   after the architect moved it up the same day so that both Lab roots migrate first. Its
   state was empty, so the S3 key has no object yet. With both Lab roots on S3, the 2A.7
   apply's precondition "Lab Phase 1 roots migrated" is met. **Roots 3 `wazuh-artifacts` and
-  4 `packer-build` (Security): prepared in one PR (2026-12-21), not yet run**
-  ([record](CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-prepared-2026-12-21)).
-  Next: the operator's authorization, then one backup and both roots in one session. Root 4
-  first promotes its `security` workspace state to the default workspace.
+  4 `packer-build` (Security): migrated and verified on 2026-12-21 PT (2026-12-22 UTC)**, in
+  one session after one backup, each with a no-change plan
+  ([record](CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21)).
+  Root 4 first promoted its `security` workspace state to the default workspace, and its
+  plan ran there. Their PR #20 merges once its CI passes.
 - [ ] The Phase 1 code changes: provider account guards, `prevent_destroy`, and the empty
   default security group for `packer-build`
   ([checkov triage](designs/checkov-baseline.md)). Done for `wazuh-runtime-identity`
   (2026-12-16). Done for `wazuh-project` (2026-12-21): the account guard only, because
   the disposable runtime gets no `prevent_destroy`. Its empty default security group (triage
-  #17) is an open decision. For `wazuh-artifacts` and `packer-build`, in the roots 3 and 4
-  PR (2026-12-21), which merges only after their run: the account guard, and
+  #17) is an open decision. Done for `wazuh-artifacts` and `packer-build` in the roots 3 and 4
+  PR #20 (2026-12-21), which merges after their verified run: the account guard, and
   `prevent_destroy` on the ECR repositories and the artifact bucket, and on the build VPC,
   the subnet and the Packer execution role. `packer-build`'s empty default security group
   (triage #16) stays out of that PR, because it would change resources. It is an open
   decision, like #17.
 - [ ] The Packer execution role tag conditions and their test build.
 - [ ] The account settings in Management, Security, and Lab.
-- [ ] The recovery drill on Lab `wazuh-project`. It is the next follow-up, possible now that
-  the root is on S3. The key has no object yet, so the drill writes the first version itself.
+- [ ] The recovery drill on Lab `wazuh-project`, possible now that the root is on S3. The
+  key has no object yet, so the drill writes the first version itself.
 - [ ] Switch checkov to enforcing mode after the baseline is accepted.
-- [ ] The desktop decommission checklist, after roots 3 and 4 merge: a final backup in
-  `manual-backups/`, then removing the plaintext state from the desktop
+- [ ] The desktop decommission checklist, the next follow-up, after PR #20 merges: a final
+  backup in `manual-backups/`, then removing the plaintext state from the desktop
   ([checklist](CURRENT_STATE.md#desktop-decommission-checklist-follow-up-after-roots-3-and-4-merge)).
 
 **Exit criteria.**

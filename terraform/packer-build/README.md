@@ -20,11 +20,16 @@ part of the Wazuh runtime's deploy → destroy cycle.
 
 > **Status.** Applied in Security in the local `security` workspace (12 resources, live
 > verified on 2026-11-22). The same code was first applied in Management, in the `default`
-> workspace, and retired there on 2026-11-22: that state is empty (serial 29), and its
-> backups are kept. **Migration to the D-026 S3 backend: prepared (PR), not yet run**
-> ([procedure](../../docs/RUNBOOK.md#root-4--terraformpacker-build-security)). Until that
-> run, the state is still `terraform.tfstate.d/security/terraform.tfstate`, and reads need
-> `TF_WORKSPACE=security`. Any change here is a separately authorized operator task.
+> workspace, and retired there on 2026-11-22: that state was empty (serial 29). **Migrated to
+> the D-026 S3 backend on 2026-12-21 PT (2026-12-22 UTC), verified:** the `security` state
+> was promoted to the default workspace, the S3 state holds the same resources and outputs,
+> and `terraform plan` in the default workspace shows no changes
+> ([record](../../docs/CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21),
+> [procedure](../../docs/RUNBOOK.md#root-4--terraformpacker-build-security)). The live state
+> is the S3 object, in the default workspace: never set `TF_WORKSPACE=security`. The former
+> `security` state, the workspace directory, and the Management state and its two backups
+> are archived outside the repository. Any change here is a separately authorized operator
+> task.
 
 ## Lifecycle and state
 
@@ -33,7 +38,7 @@ part of the Wazuh runtime's deploy → destroy cycle.
 | Account | Security, with the `security-admin` profile (`AdministratorAccess`). Routine Packer builds use `security` (`CloudGuardOperator`) and assume the execution role. They don't run Terraform. |
 | Lifecycle | Persistent (D-012, D-021). The build VPC, the subnet and the execution role have `prevent_destroy`. |
 | State | Security's `cloudguard-tfstate-<ACCOUNT_ID>` bucket, key `packer-build/terraform.tfstate` (D-026), with S3 native locking, in the **default** workspace. `init` reuses `terraform/bootstrap/state-backend/backend.security.hcl` with a `key=` override. |
-| Workspaces | Not used any more: the account guard selects the account. Until the migration, the local `security` workspace held the Security state, and `default` held the retired Management state. The migration first promotes the `security` state to `default` and archives the Management files and the workspace directory outside the repository. Only `default` reaches S3 (D-026). After it, never set `TF_WORKSPACE=security` for this root. |
+| Workspaces | Not used any more: the account guard selects the account. Until the migration (2026-12-21 PT), the local `security` workspace held the Security state, and `default` held the retired Management state. The migration first promoted the `security` state to `default` and archived the Management files and the workspace directory outside the repository. Only `default` reached S3 (D-026), and it is the only workspace on the S3 backend. Never set `TF_WORKSPACE=security` for this root. |
 | Order | Independent of the three Wazuh roots. Apply it before any `packer build`. |
 | Provider lock | `.terraform.lock.hcl` is committed: `hashicorp/aws` 6.57.1. It is one of the four Phase 1 lock files that the runbook's `lockcheck` uses as its reference set (HCSEC-2026-64 freeze). |
 
