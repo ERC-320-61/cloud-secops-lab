@@ -13,6 +13,21 @@ Supported: **macOS on Apple Silicon (arm64)**, zsh as the login shell, with Home
 [`scripts/check_workstation.sh`](../scripts/check_workstation.sh) checks the local part at
 any time.
 
+**Every session starts the same way.** On macOS a new Terminal window is zsh in your home
+folder, not the repository. Before running any RUNBOOK or README block, change to the
+checkout, start bash, turn off history expansion and load `.env.local`:
+
+```bash
+cd ~/code/cloud-secops-lab && bash
+```
+
+```bash
+set +H
+set -a; . ./.env.local; set +a
+```
+
+On Ubuntu or WSL, `cd` to the checkout and run the second block (the shell is already bash).
+
 Nothing here calls AWS before [AWS SSO](#52-aws-sso-profiles), and nothing here changes an
 AWS resource or Terraform state. The B2 plans' only write is the S3 lock they take and release.
 
