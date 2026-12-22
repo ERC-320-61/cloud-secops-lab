@@ -28,10 +28,28 @@
 # workflow, the Wazuh Compose/config artifact set, certificates, runtime
 # bootstrap, runtime EC2, or any Security Hub / EventBridge integration
 # (B2/B3 and later phases).
+#
+# State (D-026): the Security account's S3 state bucket, key
+# wazuh-artifacts/terraform.tfstate (backend.tf, README.md). Terraform >= 1.10
+# is required for S3 native state locking; CI and the operator use 1.17.2
+# (/.terraform-version).
+#
+# The account guard makes the provider refuse to operate in any account other
+# than var.expected_account_id (Security), supplied from the Git-ignored
+# .env.local as TF_VAR_expected_account_id. No account ID is committed.
+#
+# prevent_destroy guards the three ECR repositories (ecr.tf) and the artifact
+# bucket (storage.tf): Lab pulls and reads them, and they hold the reviewed
+# image digests and bundle objects. README.md gives the reason per resource.
+#
+# No default_tags: they would change the live resources' tags, and the state
+# migration requires a plan with no changes.
+#
+# Versions follow D-026 and the HCSEC-2026-64 freeze: do not change them.
 ############################################################
 
 terraform {
-  required_version = ">= 1.7.0"
+  required_version = ">= 1.10"
 
   required_providers {
     aws = {
@@ -42,5 +60,6 @@ terraform {
 }
 
 provider "aws" {
-  region = var.aws_region
+  region              = var.aws_region
+  allowed_account_ids = [var.expected_account_id]
 }

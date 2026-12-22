@@ -79,3 +79,19 @@ variable "operator_permission_set_name" {
   type        = string
   default     = "CloudGuardOperator"
 }
+
+
+############################################################
+# Account guard (D-026 / 2A.3): Security account only.
+# Supply TF_VAR_expected_account_id="$CLOUDGUARD_SECURITY_ACCOUNT_ID".
+############################################################
+
+variable "expected_account_id" {
+  description = "12-digit Security account ID. The provider refuses to run in any other account. Required, no default."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
+  }
+}

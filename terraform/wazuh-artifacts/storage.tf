@@ -25,6 +25,11 @@ resource "aws_s3_bucket" "wazuh_artifacts" {
   tags = merge(local.common_tags, {
     Name = "${var.project_name}-wazuh-artifacts"
   })
+
+  # Holds the checksummed bundle objects that Lab reads at first boot (README.md).
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 

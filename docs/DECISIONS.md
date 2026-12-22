@@ -1024,6 +1024,18 @@ repositories and bucket contain the verified B2/B3 artifacts.
     success check was the empty-state check (RUNBOOK root 2 step 4b), not a no-change plan.
     The recovery drill on this root has to write the first state version itself. The
     decision is unchanged.
+  - Phase 1 roots 3 and 4, `wazuh-artifacts` and `packer-build` (Security), migrated on
+    2026-12-21 PT (2026-12-22 UTC), from one code PR, in one session after one backup, each
+    with a no-change plan; see
+    [CURRENT_STATE](CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21).
+    Root 4 first promoted its `security` workspace state to the default workspace, and
+    archived the empty Management `default` state and its two backups without migrating
+    them, as decided above
+    ([RUNBOOK](RUNBOOK.md#roots-3-and-4--the-security-roots-one-pr-and-one-session)). With
+    them, all four Phase 1 roots are on the D-026 backends. The decision is unchanged.
+  - The encrypted manual backups that each migration needs are stored in Security's state
+    bucket under `manual-backups/`
+    ([D-030](#d-030--encrypted-manual-state-backups-in-securitys-state-bucket)).
 
 ---
 
@@ -1274,3 +1286,61 @@ repositories and bucket contain the verified B2/B3 artifacts.
     read-only operator checks, and the code PR. The apply waits for the migration and the
     code PR, and needs its own authorization, wave by wave. It is recorded as "Accepted,
     applied <date>" only after the recorded allow, deny, regression and trail evidence.
+
+---
+
+## D-030 — Encrypted manual state backups in Security's state bucket
+
+- **Status:** Accepted (2026-12-21). A 2A.3 follow-up. It adds where the backups that D-026
+  requires before each state migration are kept. D-026 is unchanged.
+- **Context:**
+  - Each Phase 1 state migration starts with a fresh encrypted backup of the local state
+    (D-026, [RUNBOOK prerequisite](RUNBOOK.md#per-root-procedure)). They were made with gpg
+    (AES-256, symmetric) on the desktop and copied to USB. Root 2's off-machine copy was
+    still pending after its run.
+  - The 2026-12-06 backup can't be decrypted: its passphrase wasn't retained. The
+    2026-12-17 backup is the baseline: its decrypt was verified on 2026-12-21.
+  - After roots 3 and 4, the desktop stops holding Terraform state
+    ([decommission checklist](CURRENT_STATE.md#desktop-decommission-checklist-follow-up-after-roots-3-and-4-merge)).
+    The backups need a home that depends on neither the desktop nor one USB device.
+- **Decision:**
+  - Encrypted manual state backups (`.tar.gz.gpg`) are stored in Security's D-026 state
+    bucket, `cloudguard-tfstate-<SECURITY_ACCOUNT_ID>`, under the prefix `manual-backups/`.
+    There is one object per backup, named after its file, and a key is never overwritten.
+  - A backup is uploaded only after its decrypt and listing are verified. The upload uses
+    `security-admin` and SSE-S3 (`--sse AES256`). It is verified by streaming the object back
+    and comparing its SHA-256 and size with the local file's
+    ([RUNBOOK block](RUNBOOK.md#per-root-procedure)).
+  - The bucket's D-026 controls protect them: versioning, object access only for Security's
+    `AWSReservedSSO_AdministratorAccess_*` role and the reserved `role/cloudguard/deployment/*`
+    path, TLS only, all public access blocked, and `prevent_destroy`.
+  - The passphrase is kept apart from the backups, in the operator's OneDrive Personal
+    Vault. It is never stored in AWS, in the repository, or with a backup.
+  - Records name the backup's file, date and verification, and the first 8 hex digits of its
+    SHA-256. Never the passphrase.
+- **Rationale:**
+  - It reuses a bucket that already exists and is hardened and versioned: no new resource,
+    root or cost beyond storage.
+  - The ciphertext is in AWS and the passphrase is outside it: neither alone recovers the
+    state. A compromise of the Security account yields only ciphertext.
+  - It removes the dependence on one workstation and one USB device.
+- **Consequences:**
+  - The backups hold state from Lab and from the retired Management `packer-build`, as well
+    as Security's. They are encrypted, so storing them in Security gives no Security
+    principal access to Lab or Management state.
+  - D-026's lifecycle rule covers the whole bucket. A deleted backup becomes noncurrent and
+    expires after 90 days, unless it is among the newest 10 noncurrent versions. Current
+    objects don't expire. The upload block refuses an existing key.
+  - The bucket policy's deny covers object actions, not `s3:ListBucket`, so a principal with
+    list permission in Security can see the backups' names. The names carry only a
+    timestamp.
+  - A restore needs both the Security administrator and the passphrase from the vault.
+  - Uploaded and verified by streamed SHA-256 on 2026-12-21: the 2026-12-17 baseline
+    (`ec2a39e3…`) and the 2026-12-21 backup (`f951b895…`), root 2's
+    ([record](CURRENT_STATE.md#phase-1-state-migration-root-2-migrated-and-verified-2026-12-21)).
+    The 2026-12-06 backup is not a recovery point.
+  - Uploaded and verified the same way before roots 3 and 4 (2026-12-21 PT):
+    `cloudguard-state-backup-20261222T000244Z.tar.gz.gpg` (`e3ec3408…`)
+    ([record](CURRENT_STATE.md#phase-1-state-migration-roots-3-and-4-migrated-and-verified-2026-12-21)).
+    A repeat upload of it was refused by the never-overwrite check, as intended.
+  - If a later decision gives the bucket a KMS key (D-026), new uploads use it.
