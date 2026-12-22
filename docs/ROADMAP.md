@@ -242,7 +242,7 @@ backup is verified, the backend design and live backends are in place, and CI is
   (2026-12-16). Done for `wazuh-project` (2026-12-21): the account guard only, because
   the disposable runtime gets no `prevent_destroy`. Its empty default security group (triage
   #17) is an open decision. Done for `wazuh-artifacts` and `packer-build` in the roots 3 and 4
-  PR #20 (2026-12-21), which merges after their verified run: the account guard, and
+  PR #20 (2026-12-21), merged as `0b0db4b` after their verified run: the account guard, and
   `prevent_destroy` on the ECR repositories and the artifact bucket, and on the build VPC,
   the subnet and the Packer execution role. `packer-build`'s empty default security group
   (triage #16) stays out of that PR, because it would change resources. It is an open
@@ -252,9 +252,10 @@ backup is verified, the backend design and live backends are in place, and CI is
 - [ ] The recovery drill on Lab `wazuh-project`, possible now that the root is on S3. The
   key has no object yet, so the drill writes the first version itself.
 - [ ] Switch checkov to enforcing mode after the baseline is accepted.
-- [ ] The desktop decommission checklist, the next follow-up, after PR #20 merges: a final
-  backup in `manual-backups/`, then removing the plaintext state from the desktop
-  ([checklist](CURRENT_STATE.md#desktop-decommission-checklist-follow-up-after-roots-3-and-4-merge)).
+- [x] The desktop decommission, done 2026-12-21 PT: a final backup verified and uploaded to
+  `manual-backups/`, then the plaintext state removed from the desktop. Any workstation set
+  up per [WORKSTATION_SETUP.md](WORKSTATION_SETUP.md) can run every task
+  ([record](CURRENT_STATE.md#desktop-decommission-completed-2026-12-21)).
 
 **Exit criteria.**
 - Discovery inventory reviewed and the OU, root-access, and trail decisions recorded

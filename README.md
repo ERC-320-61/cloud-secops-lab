@@ -72,6 +72,7 @@ flowchart LR
 | [Architecture](docs/ARCHITECTURE.md) | Current infrastructure, six-account target, proposed OU layout, and security data paths. |
 | [Roadmap](docs/ROADMAP.md) | Phases 0–7, dependencies, deliverables, and measurable exit criteria. |
 | [Decision log](docs/DECISIONS.md) | Current and historical architecture decisions. |
+| [Workstation setup](docs/WORKSTATION_SETUP.md) | Set up any macOS arm64 or Ubuntu/WSL workstation to run every task, with an acceptance test and `scripts/check_workstation.sh`. No task needs a specific machine. |
 | [Runbook](docs/RUNBOOK.md) | Validated Phase 1 procedures, Phase 2A discovery scope, and the Phase 2A.4 organization trail and Phase 2A.5 organization structure procedures. |
 | [Designs](docs/designs/) | Detailed designs behind roadmap items: the [2A.3 IaC safety baseline](docs/designs/2A3-iac-safety-baseline.md) and the [checkov baseline triage](docs/designs/checkov-baseline.md). |
 
@@ -113,5 +114,4 @@ No longer present: `terraform/wazuh-project/roles.tf` — moved to
 own.
 
 No longer present: `terraform/wazuh-project/ecr.tf` / `storage.tf` — removed (D-017); those
-resources now live only in `terraform/wazuh-artifacts/`. `git stash@{0}` still references
-the deleted `ecr.tf` — left untouched, will conflict if popped (expected).
+resources now live only in `terraform/wazuh-artifacts/`.

@@ -2012,8 +2012,8 @@ separately authorized follow-up.
 The PR must leave the plan unchanged: no `default_tags`, renames, `moved` blocks, or new or
 changed resource arguments. The lock file doesn't change.
 
-**Then the run, after authorization.** Run it on the workstation that holds the local state
-(the desktop, in WSL), from the PR branch:
+**Then the run, after authorization.** Run it on the workstation that holds the local state,
+from the PR branch:
 
 | Step | What | Pass |
 | --- | --- | --- |
@@ -2031,30 +2031,83 @@ in a pasted block can make bash silently drop the block's first lines, `set -euo
 included, and run the rest at the top level.
 
 **Prerequisite, before step 1:** a **fresh encrypted off-machine backup**, made after the
-root's last state change, with the operator's gpg procedure (D-026). One backup covers a
-session, so roots 3 and 4 share one. It must hold:
+root's last state change, with the gpg procedure below (D-026). One backup covers a
+session, so roots 3 and 4 shared one. It must hold:
 - every state file and state backup under `terraform/`, selected with `-name '*.tfstate*'`.
   The pattern used for the 2026-12-21 backup missed
   `terraform/packer-build/terraform.tfstate.pre-management-retirement.backup`.
-- `~/cloudguard-state-archive`, which holds the archives of the roots already migrated
+- `~/cloudguard-state-archive`, if the workstation has one: the archives of the roots
+  already migrated. The desktop's was in the decommission backup and was then deleted
+  (2026-12-21 PT).
 
-This block lists what the backup must contain. It changes nothing and calls no AWS.
+**The gpg procedure.** Use it for every manual backup: state, archives, evidence. Three
+blocks, in bash from the repository root, with `set +H` already run:
+1. **List** the files into `$LIST`, one absolute path per line. That list is the
+   backup's definition and the verify step's expectation.
+2. **Make** the backup: `tar` piped straight into `gpg --symmetric --cipher-algo AES256`.
+   **Never write a plaintext tarball to disk**, not even temporarily.
+3. **Verify** it: decrypt and list it, streamed, and compare the listing with `$LIST`.
+
+`--no-symkey-cache` stops gpg-agent from caching the passphrase. So the verify step asks for
+it again, and passing proves the passphrase you stored decrypts the backup. Without it, a
+cached passphrase could pass the verify even if the stored copy is wrong.
 
 ```bash
-( set -euo pipefail
-  find terraform -type f -name '*.tfstate*' | sort
-  find "$HOME/cloudguard-state-archive" -type f | sort
+# 1. Name the backup and list its files. Not in a subshell: blocks 2 and 3 need the names.
+#    Edit the find commands for a backup other than a state migration's.
+TS="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP="$HOME/cloudguard-state-backup-$TS.tar.gz.gpg"
+LIST="$HOME/cloudguard-state-backup-$TS.files"
+( set -euo pipefail; umask 077
+  { find "$PWD/terraform" -type f -name '*.tfstate*'
+    [ ! -d "$HOME/cloudguard-state-archive" ] || find "$HOME/cloudguard-state-archive" -type f
+  } | sort > "$LIST"
+  echo "$(wc -l < "$LIST") files to back up:"; cat "$LIST"
 )
 ```
 
-- **Verify** the backup by decrypting and listing it. Every file the block lists must be in
-  the listing.
+```bash
+# 2. Make it: tar streams into gpg. Asks for the passphrase twice. No plaintext on disk.
+( set -euo pipefail; umask 077
+  [ -s "$LIST" ] || { echo "STOP: the file list is empty" >&2; exit 1; }
+  [ ! -e "$BACKUP" ] || { echo "STOP: $BACKUP already exists" >&2; exit 1; }
+  while IFS= read -r f; do
+    [ -f "$f" ] || { echo "STOP: not a regular file: $f" >&2; exit 1; }
+  done < "$LIST"
+  tar -czf - -T "$LIST" \
+    | gpg --symmetric --cipher-algo AES256 --no-symkey-cache --output "$BACKUP" \
+    || { rm -f -- "$BACKUP"; echo "STOP: backup failed; nothing usable was written" >&2; exit 1; }
+  echo "$(basename "$BACKUP"): $(stat -c %s "$BACKUP") bytes, sha256 $(sha256sum "$BACKUP" | cut -c1-8)…"
+)
+```
+
+```bash
+# 3. Verify: decrypt and list, streamed, against the list. Asks for the passphrase from the vault.
+( set -euo pipefail
+  listing="$(gpg --decrypt --no-symkey-cache "$BACKUP" | tar -tzf - | grep -v '/$' | sort)"
+  [ -n "$listing" ] || { echo "STOP: decrypt or list failed" >&2; exit 1; }
+  if diff <(sed 's#^/##' "$LIST" | sort) <(printf '%s\n' "$listing"); then
+    echo "backup verified: all $(wc -l < "$LIST") files present"
+  else
+    echo "STOP: the listing differs from the list (< missing, > unexpected). Don't upload." >&2; exit 1
+  fi
+)
+```
+
+`tar` drops the leading `/` from member names, so block 3 compares without it.
+
 - **A gpg-agent pinentry timeout cancels the backup.** If the passphrase prompt times out,
-  gpg writes nothing usable. Run the whole backup again, then verify it again.
+  gpg writes nothing usable, and block 2 removes the partial file. Run blocks 2 and 3 again.
 - **The passphrase** is kept in the operator's OneDrive Personal Vault, apart from the
-  backups. Never record the passphrase itself, and never store it with a backup. The
-  2026-12-06 backup can't be decrypted: its passphrase wasn't retained. The 2026-12-17
-  backup is the baseline (decrypt verified on 2026-12-21).
+  backups. Never record the passphrase itself, and never store it with a backup.
+- **The 2026-12-06 backup.** Its passphrase wasn't retained, so its `.gpg` couldn't be
+  decrypted. On 2026-12-21 PT its plaintext, `~/cloudguard-state-2026-12-06.tar.gz` (77
+  entries, readable), was found on the desktop. That tarball is inside the decommission
+  backup `cloudguard-decommission-backup-20261222T034605Z.tar.gz.gpg`, so its contents are
+  recovered. The old `.gpg` and the plaintext tarball were deleted after that backup was
+  verified and uploaded. The decommission backup is the most complete recovery point: it
+  holds the former local state of all four Phase 1 roots
+  ([record](CURRENT_STATE.md#desktop-decommission-completed-2026-12-21)).
 - **Upload** the verified backup to Security's state bucket, under `manual-backups/`
   ([D-030](DECISIONS.md#d-030--encrypted-manual-state-backups-in-securitys-state-bucket)).
   That is the off-machine copy. Set `BACKUP` to the verified file's path first. The block
